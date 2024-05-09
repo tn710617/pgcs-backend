@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Events\MessageCreated;
+use App\Events\MessageDeleted;
 use App\Http\Requests\MessageCreateRequest;
 use App\Http\Resources\MessageCollection;
 use App\Models\Message;
@@ -10,6 +11,23 @@ use Illuminate\Support\Facades\Auth;
 
 class MessageController extends Controller
 {
+
+    public function destroy(Message $message)
+    {
+        $user = Auth::guard('simple')->user();
+
+        if ($message->user()->isNot($user)) {
+            abort(403);
+        }
+
+        $messageRoom = $message->messageRoom;
+
+        $message->delete();
+
+        broadcast(new MessageDeleted($messageRoom->getKey()))->toOthers();
+
+        return response()->noContent();
+    }
 
     public function store(MessageCreateRequest $request)
     {
@@ -19,7 +37,8 @@ class MessageController extends Controller
 
         $message = Message::create([
             'message_content' => $request->input('message_content'),
-            'message_room_id' => $user->current_room_id
+            'message_room_id' => $user->current_room_id,
+            'user_id' => $user->id,
         ]);
 
         broadcast(new MessageCreated($message))->toOthers();

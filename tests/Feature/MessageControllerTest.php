@@ -45,10 +45,12 @@ class MessageControllerTest extends TestCase
         $room = User::find($expectation['user_id'])->currentMessageRoom;
 
         $messages = Message::factory()->count(10)->create([
-            'message_room_id' => $room->id
+            'message_room_id' => $room->id,
+            'user_id' => $expectation['user_id']
         ])->sortByDesc('created_at');
 
-        $this->get(route('messages.index', $expectation))
+        $this->withHeader('Authorization', "Bearer {$expectation['user_id']}")
+            ->get(route('messages.index', $expectation))
             ->assertJsonCount(5, 'data')
             ->assertJson([
                 'data' => [

@@ -11,6 +11,6 @@ Route::group(['middleware' => 'auth:simple'], function () {
     Route::post('message-rooms/create-or-enter',
         [MessageRoomController::class, 'createOrEnter'])->name('message-rooms.create-or-enter');
     Route::post('message-rooms/leave', [MessageRoomController::class, 'leave'])->name('message-rooms.leave');
-    Route::apiResource('messages', MessageController::class)->only(['store', 'index']);
+    Route::apiResource('messages', MessageController::class)->only(['store', 'index', 'destroy']);
     Route::get('users/self', [UserAuthController::class, 'getSelf'])->name('users.auth.get-self');
 });
