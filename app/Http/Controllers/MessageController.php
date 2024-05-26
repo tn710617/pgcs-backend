@@ -61,7 +61,7 @@ class MessageController extends Controller
 
         abort_if(is_null($user->currentMessageRoom), 403);
 
-        $messages = $user->currentMessageRoom->messages()->take(10)->orderBy('end_at')->get();
+        $messages = $user->currentMessageRoom->messages()->orderByDesc('end_at')->take(10)->get()->sortBy('end_at');
 
         return MessageCollection::make($messages);
     }
