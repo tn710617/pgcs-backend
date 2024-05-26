@@ -18,14 +18,20 @@ class MessageControllerTest extends TestCase
     {
         $this->withoutExceptionHandling();
 
+        $user = User::factory()->create([
+            'current_room_id' => MessageRoom::factory()->create()->id
+        ]);
+
         $expectation = [
             'message_content' => '1.1111,-1.1111',
-            'user_id' => User::factory()->create([
-                'current_room_id' => MessageRoom::factory()->create()->id
-            ])->id
+            'user_id' => $user->id,
+            'is_hatched' => true,
+            'end_at' => '1112'
         ];
 
-        $this->post(route('messages.store'), $expectation)
+        $this->actingAs($user, 'simple');
+
+        $this->postJson(route('messages.store'), $expectation)
             ->assertCreated();
 
         $this->assertDatabaseHas('messages', [

@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class MessageCreateRequest extends FormRequest
 {
@@ -24,6 +25,8 @@ class MessageCreateRequest extends FormRequest
     {
         return [
             'message_content' => ['required', 'string'],
+            'end_at' => ['nullable', 'string', 'required_with:is_hatched', 'regex:/^(?:[01]\d|2[0-3])[0-5]\d$/'],
+            'is_hatched' => ['nullable', 'bool', 'required_with:end_at']
         ];
     }
 }

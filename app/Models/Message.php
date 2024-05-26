@@ -16,6 +16,7 @@ class Message extends Model
         'message_content',
         'message_room_id',
         'user_id',
+        'end_at',
     ];
 
     protected $casts = [
