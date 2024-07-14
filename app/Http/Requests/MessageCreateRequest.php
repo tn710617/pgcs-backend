@@ -25,7 +25,7 @@ class MessageCreateRequest extends FormRequest
     {
         return [
             'message_content' => ['required', 'string'],
-            'end_at' => ['nullable', 'string', 'required_with:is_hatched', 'regex:/^(?:[01]\d|2[0-3])[0-5]\d$/'],
+            'end_at' => ['nullable', 'string', 'regex:/^(?:[01]\d|2[0-3])[0-5]\d$/'],
             'is_hatched' => ['nullable', 'bool', 'required_with:end_at']
         ];
     }
