@@ -20,8 +20,5 @@ return Application::configure(basePath: dirname(__DIR__))
     })->withExceptions(function (Exceptions $exceptions) {
         //
     })->withSchedule(function (Schedule $schedule) {
-        $schedule->call(function () {
-            $deadline = Carbon::yesterday()->toDateTimeString();
-            Message::query()->where('created_at', '<', $deadline)->delete();
-        })->daily();
+        //
     })->create();
