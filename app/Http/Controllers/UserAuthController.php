@@ -5,13 +5,12 @@ namespace App\Http\Controllers;
 use App\Http\Requests\UserAuthRegisterRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
-use Illuminate\Support\Facades\Auth;
 use Faker\Factory;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 
 class UserAuthController extends Controller
 {
-
     public function register(UserAuthRegisterRequest $request)
     {
         // Get fake factory
@@ -26,7 +25,7 @@ class UserAuthController extends Controller
 
         $user = User::create([
             'user_name' => $randomUserName,
-            'current_room_id' => null
+            'current_room_id' => null,
         ]);
 
         return UserResource::make($user);

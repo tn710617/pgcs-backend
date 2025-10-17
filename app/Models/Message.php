@@ -11,7 +11,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Message extends Model
 {
-
     use HasFactory, HasUlids, MassPrunable;
 
     protected $fillable = [
@@ -41,4 +40,5 @@ class Message extends Model
     public function prunable(): Builder
     {
         return static::where('created_at', '<=', now()->subDays(2));
-    }}
+    }
+}

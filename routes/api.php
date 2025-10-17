@@ -1,9 +1,9 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\UserAuthController;
-use App\Http\Controllers\MessageRoomController;
 use App\Http\Controllers\MessageController;
+use App\Http\Controllers\MessageRoomController;
+use App\Http\Controllers\UserAuthController;
+use Illuminate\Support\Facades\Route;
 
 Route::post('users/register', [UserAuthController::class, 'register'])->name('users.auth.register');
 

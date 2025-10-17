@@ -18,6 +18,7 @@ class MessageRoomResource extends JsonResource
         return [
             'id' => $this->id,
             'room_name' => $this->room_name,
+            'user_count' => $this->user_count
         ];
     }
 }

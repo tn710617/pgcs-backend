@@ -9,11 +9,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MessageRoom extends Model
 {
-
     use HasFactory, HasUlids;
 
     protected $fillable = [
-        'room_name'
+        'room_name',
     ];
 
     /**

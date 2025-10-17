@@ -3,11 +3,9 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class MessageCreateRequest extends FormRequest
 {
-
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -26,7 +24,7 @@ class MessageCreateRequest extends FormRequest
         return [
             'message_content' => ['required', 'string'],
             'end_at' => ['nullable', 'string', 'regex:/^(?:[01]\d|2[0-3])[0-5]\d$/'],
-            'is_hatched' => ['nullable', 'bool', 'required_with:end_at']
+            'is_hatched' => ['nullable', 'bool', 'required_with:end_at'],
         ];
     }
 }

@@ -4,24 +4,21 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
-use Symfony\Component\HttpFoundation\Response;
 
 class LogReqRes
 {
     /**
      * Handle an incoming request.
      *
-     * @param  \Illuminate\Http\Request  $request
      * @param  \Closure(\Illuminate\Http\Request): (\Illuminate\Http\Response|\Illuminate\Http\RedirectResponse)  $next
      * @return \Illuminate\Http\Response|\Illuminate\Http\RedirectResponse
      */
     public function handle(Request $request, Closure $next)
     {
         $response = $next($request);
-        $cloneResponse = clone($response);
-        $cloneRequest = clone($request);
+        $cloneResponse = clone $response;
+        $cloneRequest = clone $request;
 
         if ($cloneRequest->hasHeader('Authorization')) {
             $cloneRequest->headers->set('Authorization', 'Bearer ******');

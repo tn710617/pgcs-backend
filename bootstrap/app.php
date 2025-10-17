@@ -1,12 +1,10 @@
 <?php
 
+use App\Http\Middleware\LogReqRes;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
-use App\Http\Middleware\LogReqRes;
-use Illuminate\Console\Scheduling\Schedule;
-use Illuminate\Support\Carbon;
-use App\Models\Message;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(

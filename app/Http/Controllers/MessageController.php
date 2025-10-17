@@ -12,7 +12,6 @@ use Illuminate\Support\Facades\Auth;
 
 class MessageController extends Controller
 {
-
     public function destroy(Message $message)
     {
         $user = Auth::guard('simple')->user();
@@ -36,7 +35,6 @@ class MessageController extends Controller
 
         abort_if(is_null($user->current_room_id), 403);
 
-
         $messageContent = $request->input('message_content');
         $endAt = $request->input('end_at');
         $isHatched = $request->boolean('is_hatched');
@@ -47,7 +45,7 @@ class MessageController extends Controller
             'message_content' => $messageContent,
             'message_room_id' => $user->current_room_id,
             'user_id' => $user->id,
-            'end_at' => $endAtDateTimeString
+            'end_at' => $endAtDateTimeString,
         ]);
 
         broadcast(new MessageCreated($message))->toOthers();
@@ -61,12 +59,12 @@ class MessageController extends Controller
 
         abort_if(is_null($user->currentMessageRoom), 403);
 
-        $messages = Message::whereMessageRoomId($user->current_room_id)->orderByDesc('end_at')->take(10)->get()->sortBy('end_at');
+        $messages = Message::whereMessageRoomId($user->current_room_id)->orderByDesc('end_at')->take(20)->get()->sortBy('end_at');
 
         return MessageCollection::make($messages);
     }
 
-    private function getEndAtDateTimeString(bool $isHatched, string $endAtString = null): string
+    private function getEndAtDateTimeString(bool $isHatched, ?string $endAtString = null): string
     {
         if (blank($endAtString)) {
             return now()->toDateTimeString();
@@ -79,7 +77,7 @@ class MessageController extends Controller
         $now = Carbon::now();
         $providedTime = Carbon::createFromTime($hours, $minutes, 0, $now->timezone)->subHours(8);
 
-        if (!$isHatched) {
+        if (! $isHatched) {
             $providedTime->addMinutes(45);
         }
 

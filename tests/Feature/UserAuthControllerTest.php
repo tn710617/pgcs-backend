@@ -9,13 +9,12 @@ use Tests\TestCase;
 
 class UserAuthControllerTest extends TestCase
 {
-
     use RefreshDatabase;
 
     public function test_can_get_self_info()
     {
         $user = User::factory([
-            'current_room_id' => MessageRoom::factory()->create()
+            'current_room_id' => MessageRoom::factory()->create(),
         ])->create();
 
         $this->getJson(route('users.auth.get-self', ['user_id' => $user->id]))
@@ -26,24 +25,24 @@ class UserAuthControllerTest extends TestCase
                     'current_room' => [
                         'id' => $user->currentMessageRoom->id,
                         'room_name' => $user->currentMessageRoom->room_name,
-                    ]
-                ]
+                    ],
+                ],
             ]);
     }
 
     public function test_can_register()
     {
         $expectation = [
-            'secret' => config('custom.secret')
+            'secret' => config('custom.secret'),
         ];
 
         $this->postJson(route('users.auth.register'), [
-            'secret' => $expectation['secret']
+            'secret' => $expectation['secret'],
         ])->assertJsonStructure([
             'data' => [
                 'id',
-                'user_name'
-            ]
+                'user_name',
+            ],
         ]);
     }
 }
