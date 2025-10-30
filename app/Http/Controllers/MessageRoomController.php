@@ -6,6 +6,7 @@ use App\Http\Requests\MessageRoomCreateOrEnterRequest;
 use App\Models\MessageRoom;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 class MessageRoomController extends Controller
 {
@@ -15,12 +16,20 @@ class MessageRoomController extends Controller
         $user = Auth::guard('simple')->user();
 
         $currentRoom = $user->currentMessageRoom;
+
         $toBeEnteredRoom = MessageRoom::query()->firstOrCreate([
             'room_name' => $request->input('room_name'),
+        ], [
+            'password' => $request->has('password') ? bcrypt($request->input('password')) : null,
         ]);
 
         if ($toBeEnteredRoom->is($user->currentMessageRoom)) {
             return response()->noContent();
+        }
+
+        if (!is_null($toBeEnteredRoom->password)) {
+            $isValid = Hash::check($request->input('password'), $toBeEnteredRoom->password);
+            abort_unless($isValid, 403);
         }
 
         DB::transaction(function () use ($user, $currentRoom, $toBeEnteredRoom) {

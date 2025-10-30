@@ -6,6 +6,7 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class MessageRoomCreateOrEnterRequest extends FormRequest
 {
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -23,6 +24,7 @@ class MessageRoomCreateOrEnterRequest extends FormRequest
     {
         return [
             'room_name' => ['required', 'string', 'max:255'],
+            'password' => ['nullable', 'string', 'min:4', 'max:8'],
         ];
     }
 }

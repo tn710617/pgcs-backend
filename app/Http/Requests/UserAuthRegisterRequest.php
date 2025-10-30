@@ -22,7 +22,6 @@ class UserAuthRegisterRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'secret' => ['required', 'string'],
         ];
     }
 }

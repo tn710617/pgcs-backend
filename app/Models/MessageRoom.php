@@ -13,6 +13,7 @@ class MessageRoom extends Model
 
     protected $fillable = [
         'room_name',
+        'password',
     ];
 
     /**

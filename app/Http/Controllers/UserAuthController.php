@@ -16,10 +16,6 @@ class UserAuthController extends Controller
         // Get fake factory
         $faker = Factory::create();
 
-        $secret = $request->input('secret');
-
-        abort_if($secret !== config('custom.secret'), 403);
-
         $uuid = Str::uuid()->toString();
         $randomUserName = $faker->userName().'_'.$uuid;
 
