@@ -28,7 +28,6 @@ services:
                 PROJECT_GROUP_ID: ${PROJECT_GROUP_ID:-1000}
         container_name: pgcs-backend
         restart: always
-        command: sh -c "umask 0006 && exec php-fpm -F"
         volumes:
             - ../..:/var/www/html
         networks:
@@ -60,7 +59,7 @@ services:
 
     # Queue Worker 服務
     # - 運行相同的 PHP-FPM image
-    # - 但執行 queue worker 而非 PHP-FPM
+    # - 但執行 Supervisor 管理多個 queue worker 進程
     # - 不暴露端口（僅內部使用）
     # - 用於處理異步任務隊列 (QUEUE_CONNECTION=database)
     queue:
@@ -73,7 +72,7 @@ services:
                 PROJECT_GROUP_ID: ${PROJECT_GROUP_ID:-1000}
         container_name: pgcs-queue
         restart: always
-        command: /bin/sh -c "cd /var/www/html && php artisan queue:work --max-jobs=1000 --max-time=3600"
+        command: supervisord -c /etc/supervisor/conf.d/supervisord.conf -n
         volumes:
             - ../..:/var/www/html
         networks:

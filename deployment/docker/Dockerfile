@@ -35,11 +35,14 @@ ADD --chmod=0755 https://github.com/mlocati/docker-php-extension-installer/relea
 # Install requirements
 RUN apk add git pcre-dev ${PHPIZE_DEPS} && \
     apk add --no-cache mysql-client mariadb-connector-c && \
+    apk add --no-cache supervisor logrotate && \
     rm -rf /tmp/pear && \
     rm -rf /var/cache/apk/*
 
 COPY . .
 COPY ${DEPLOYMENT_PATH}/php/www.conf /usr/local/etc/php-fpm.d/www.conf
+COPY ${DEPLOYMENT_PATH}/supervisor/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+COPY ${DEPLOYMENT_PATH}/logrotate/queue.conf /etc/logrotate.d/queue
 
 # 安裝 Composer 依賴
 RUN composer install --no-dev --optimize-autoloader
@@ -57,7 +60,10 @@ RUN chown -R ${PROJECT_USER_NAME}:${PROJECT_USER_NAME} ${WWW} && \
     find ${WWW} -type f -exec chmod 640 {} \; && \
     chmod 770 ${WWW}/storage ${WWW}/bootstrap/cache && \
     chmod g+s ${WWW}/storage ${WWW}/bootstrap/cache && \
-    chmod 750 ${ARTISAN_FILE}
+    chmod 750 ${ARTISAN_FILE} && \
+    mkdir -p ${WWW}/storage/logs && \
+    chmod 770 ${WWW}/storage/logs && \
+    chmod g+s ${WWW}/storage/logs
 
 # PHP-FPM 會以 www.conf 中定義的 www-data 用戶運行
 # www-data 屬於 PROJECT_USER_NAME 群組，因此可以透過群組權限訪問專案檔案
