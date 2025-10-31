@@ -1,0 +1,109 @@
+# Pokemon Go Coordinate Sharing - Docker Compose 配置
+# 用於生產環境部署，需要配合 .env.production-docker-compose 使用
+#
+# 使用方式：
+#   1. 確保 .env.production-docker-compose 中設定了以下變數：
+#      - PROJECT_USER_NAME: 專案用戶名稱 (與 host 用戶名稱一致，預設: pgcs)
+#      - PROJECT_USER_ID: 專案用戶 UID (執行 `id -u <username>` 查看，預設: 1000)
+#      - PROJECT_GROUP_ID: 專案群組 GID (執行 `id -g <username>` 查看，預設: 1000)
+#   2. 構建：docker-compose build
+#   3. 啟動：docker-compose up -d
+#
+# MySQL 和 Redis 應該在 host 上運行，而不是容器化
+
+services:
+    # PHP-FPM 服務 (API Server)
+    # - 以 www-data 用戶運行 PHP-FPM
+    # - www-data 屬於 PROJECT_USER_NAME 群組，可透過群組權限訪問專案檔案
+    # - 不暴露端口（通過容器網絡與 Nginx 通訊）
+    app:
+        build:
+            context: ../..
+            dockerfile: deployment/docker/Dockerfile
+            args:
+                PROJECT_USER_NAME: ${PROJECT_USER_NAME:-pgcs}
+                PROJECT_USER_ID: ${PROJECT_USER_ID:-1000}
+                PROJECT_GROUP_ID: ${PROJECT_GROUP_ID:-1000}
+        container_name: pgcs-backend
+        restart: always
+        volumes:
+            - ../..:/var/www/html
+        networks:
+            - pgcs_net
+
+    # Reverb WebSocket 服務
+    # - 運行相同的 PHP-FPM image
+    # - 但執行 Reverb server 而非 PHP-FPM
+    # - 暴露 6001 端口供客戶端直接連接
+    reverb:
+        build:
+            context: ../..
+            dockerfile: deployment/docker/Dockerfile
+            args:
+                PROJECT_USER_NAME: ${PROJECT_USER_NAME:-pgcs}
+                PROJECT_USER_ID: ${PROJECT_USER_ID:-1000}
+                PROJECT_GROUP_ID: ${PROJECT_GROUP_ID:-1000}
+        container_name: pgcs-reverb
+        restart: always
+        command: /bin/sh -c "cd /var/www/html && php artisan reverb:start"
+        ports:
+            - "6001:8080"  # Host 6001 -> Container 8000 (Reverb WebSocket)
+        volumes:
+            - ../..:/var/www/html
+        networks:
+            - pgcs_net
+        depends_on:
+            - app
+
+    # Queue Worker 服務
+    # - 運行相同的 PHP-FPM image
+    # - 但執行 queue worker 而非 PHP-FPM
+    # - 不暴露端口（僅內部使用）
+    # - 用於處理異步任務隊列 (QUEUE_CONNECTION=database)
+    queue:
+        build:
+            context: ../..
+            dockerfile: deployment/docker/Dockerfile
+            args:
+                PROJECT_USER_NAME: ${PROJECT_USER_NAME:-pgcs}
+                PROJECT_USER_ID: ${PROJECT_USER_ID:-1000}
+                PROJECT_GROUP_ID: ${PROJECT_GROUP_ID:-1000}
+        container_name: pgcs-queue
+        restart: always
+        command: /bin/sh -c "cd /var/www/html && php artisan queue:work --max-jobs=1000 --max-time=3600"
+        volumes:
+            - ../..:/var/www/html
+        networks:
+            - pgcs_net
+        depends_on:
+            - app
+
+    # Nginx 服務
+    # - 以 nginx 用戶運行 Nginx (非 root，增強安全性)
+    # - nginx 屬於 PROJECT_USER_NAME 群組，可透過群組權限讀取專案檔案
+    # - 監聽容器內 8080 端口 (非特權端口)，映射到 host 的 9101 端口
+    # - 代理 PHP 請求到 app 服務的 9000 端口
+    nginx:
+        build:
+            context: ../..
+            dockerfile: deployment/docker/nginx/Dockerfile
+            args:
+                PROJECT_USER_NAME: ${PROJECT_USER_NAME:-pgcs}
+                PROJECT_USER_ID: ${PROJECT_USER_ID:-1000}
+                PROJECT_GROUP_ID: ${PROJECT_GROUP_ID:-1000}
+        container_name: pgcs-nginx
+        restart: always
+        ports:
+            - "9101:8080"  # Host 9101 -> Container 8080
+        volumes:
+            - ../..:/var/www/html
+        networks:
+            - pgcs_net
+        depends_on:
+            - app
+
+# 自定義網路
+# 讓 nginx、app、reverb 和 queue 容器可以透過服務名稱互相通訊
+networks:
+    pgcs_net:
+        driver: bridge

@@ -1,0 +1,64 @@
+FROM joseluisq/php-fpm:8.3
+
+# Build Arguments - 必須從 docker-compose.yml 傳入，與 .env.production-docker-compose 中的值對應
+# 這些參數用於創建與 host 用戶匹配的容器用戶，確保文件權限正確
+# 專案用戶名稱 (例如: pgcs)
+ARG PROJECT_USER_NAME
+# 專案用戶 UID (必須與 host 用戶 UID 匹配)
+ARG PROJECT_USER_ID
+# 專案群組 GID (必須與 host 群組 GID 匹配)
+ARG PROJECT_GROUP_ID
+
+WORKDIR /var/www/html
+
+ARG WWW=/var/www/html
+ARG ARTISAN_FILE=${WWW}/artisan
+ARG DEPLOYMENT_PATH=deployment/docker
+ENV PHP_DISABLE_EXTENSIONS=psr
+
+# 用戶和群組設定
+# 1. 創建專案群組 (例如: pgcs group, GID: 1000)
+# 2. 創建專案用戶 (例如: pgcs user, UID: 1000, 主要群組: pgcs)
+# 3. 將 www-data 加入專案群組作為附加群組
+#    - www-data 將擁有兩個群組: www-data (主要) 和 PROJECT_USER_NAME (附加)
+#    - 這樣 www-data 可以通過群組權限訪問屬於 PROJECT_USER_NAME 的文件
+RUN addgroup -g ${PROJECT_GROUP_ID} ${PROJECT_USER_NAME} && \
+    adduser -D -u ${PROJECT_USER_ID} -G ${PROJECT_USER_NAME} ${PROJECT_USER_NAME} && \
+    adduser www-data ${PROJECT_USER_NAME}
+
+RUN php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');" && \
+    php composer-setup.php && \
+    mv composer.phar /usr/local/bin/composer
+
+ADD --chmod=0755 https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions /usr/local/bin/
+
+# Install requirements
+RUN apk add git pcre-dev ${PHPIZE_DEPS} && \
+    apk add --no-cache mysql-client mariadb-connector-c && \
+    rm -rf /tmp/pear && \
+    rm -rf /var/cache/apk/*
+
+COPY . .
+COPY ${DEPLOYMENT_PATH}/php/www.conf /usr/local/etc/php-fpm.d/www.conf
+
+# 安裝 Composer 依賴
+RUN composer install --no-dev --optimize-autoloader
+
+# 設定檔案權限
+# 策略：檔案屬於專案用戶 (PROJECT_USER_NAME)，www-data 透過群組權限訪問
+# - Owner: PROJECT_USER_NAME (例如: pgcs)
+# - Group: PROJECT_USER_NAME (例如: pgcs)
+# - 一般目錄: 750 (rwxr-x---)，只有 owner 和 group 可訪問
+# - 一般檔案: 640 (rw-r-----)，owner 可讀寫，group 可讀
+# - storage/bootstrap/cache: 770 (rwxrwx---)，owner 和 group 都可讀寫執行
+# - setgid bit (g+s): 確保在這些目錄中創建的新檔案自動繼承群組
+RUN chown -R ${PROJECT_USER_NAME}:${PROJECT_USER_NAME} ${WWW} && \
+    find ${WWW} -type d -exec chmod 750 {} \; && \
+    find ${WWW} -type f -exec chmod 640 {} \; && \
+    chmod 770 ${WWW}/storage ${WWW}/bootstrap/cache && \
+    chmod g+s ${WWW}/storage ${WWW}/bootstrap/cache && \
+    chmod 750 ${ARTISAN_FILE}
+
+# PHP-FPM 會以 www.conf 中定義的 www-data 用戶運行
+# www-data 屬於 PROJECT_USER_NAME 群組，因此可以透過群組權限訪問專案檔案
+CMD ["php-fpm", "-F"]

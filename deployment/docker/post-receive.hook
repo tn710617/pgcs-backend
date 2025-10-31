@@ -1,0 +1,109 @@
+#!/bin/bash
+whoami
+
+set -e
+
+APP_DIR="/var/www/html/PGCS-backend"
+COMPOSE_FILE="$APP_DIR/deployment/docker/docker-compose.yml"
+APP_CONTAINER_NAME="pgcs-backend"
+REVERB_CONTAINER_NAME="pgcs-reverb"
+QUEUE_CONTAINER_NAME="pgcs-queue"
+NGINX_CONTAINER_NAME="pgcs-nginx"
+ENV_FILE="$APP_DIR/.env.production-docker-compose"
+ENCRYPTION_KEY="base64:"  # TODO: 填入你的加密密钥（格式：base64:...）
+
+echo "Starting deployment..."
+
+# Helper function to check if all required containers are running
+check_all_containers() {
+  local all_running=true
+  for container in $APP_CONTAINER_NAME $REVERB_CONTAINER_NAME $QUEUE_CONTAINER_NAME $NGINX_CONTAINER_NAME; do
+    if ! docker ps --format '{{.Names}}' | grep -q "^${container}$"; then
+      echo "Container $container is not running"
+      all_running=false
+    fi
+  done
+  [ "$all_running" = true ]
+}
+
+# Step 1: Checkout the latest code from main branch
+GIT_DIR=$APP_DIR/.git
+GIT_WORK_TREE=$APP_DIR
+git --git-dir=$GIT_DIR --work-tree=$GIT_WORK_TREE checkout -f main
+git --git-dir=$GIT_DIR --work-tree=$GIT_WORK_TREE clean -df
+
+cd $APP_DIR
+
+# Step 2: Check if any files under deployment directory have changed
+COMPOSER_INSTALLED=false
+
+if git diff --name-only HEAD~1 HEAD | grep -q "^deployment/"; then
+  echo "Deployment directory changed, rebuilding images"
+  docker compose -f $COMPOSE_FILE --env-file $ENV_FILE build --no-cache
+  docker compose -f $COMPOSE_FILE --env-file $ENV_FILE down || true
+  docker compose -f $COMPOSE_FILE --env-file $ENV_FILE up -d
+  COMPOSER_INSTALLED=true
+else
+  echo "No deployment changes detected"
+
+  # Check if all containers are running
+  if ! check_all_containers; then
+    echo "Not all containers are running, starting them"
+    docker compose -f $COMPOSE_FILE --env-file $ENV_FILE up -d
+  else
+    echo "All containers are running"
+  fi
+fi
+
+# Step 3: Verify all containers are running before proceeding
+echo "Verifying all containers are running..."
+if ! check_all_containers; then
+  echo "Error: Not all containers are running after startup"
+  exit 1
+fi
+
+# Step 4: Decrypt the docker-compose environment file inside the app container
+echo "Decrypting docker-compose environment file inside container"
+docker exec -i $APP_CONTAINER_NAME sh -c "
+    php artisan env:decrypt --env=production-docker-compose --key=$ENCRYPTION_KEY --force
+"
+
+# Step 5: Decrypt the production environment file inside the app container
+echo "Decrypting production environment file inside container"
+docker exec -i $APP_CONTAINER_NAME sh -c "
+    php artisan env:decrypt --env=production --key=$ENCRYPTION_KEY --force &&
+    mv -f .env.production .env
+"
+
+# Step 6: Restart app, reverb, and queue containers to load new .env
+echo "Restarting containers to load new environment configuration"
+docker restart $APP_CONTAINER_NAME $REVERB_CONTAINER_NAME $QUEUE_CONTAINER_NAME
+
+# Step 7: Verify containers restarted successfully
+echo "Verifying containers restarted successfully..."
+sleep 2  # Give containers time to start
+if ! docker ps --format '{{.Names}}' | grep -q "^${APP_CONTAINER_NAME}$"; then
+  echo "Error: App container failed to restart"
+  exit 1
+fi
+
+# Step 8: Run Laravel setup and cache rebuild inside the app container
+echo "Running Laravel setup inside container"
+
+# Build the setup command based on whether composer install is needed
+SETUP_CMD="git config --global --add safe.directory /var/www/html"
+
+if [ "$COMPOSER_INSTALLED" = false ]; then
+  SETUP_CMD="$SETUP_CMD && composer install --prefer-dist --no-ansi --no-interaction --no-progress --no-scripts --optimize-autoloader"
+fi
+
+SETUP_CMD="$SETUP_CMD && php artisan config:cache"
+SETUP_CMD="$SETUP_CMD && php artisan migrate --force"
+SETUP_CMD="$SETUP_CMD && php artisan route:cache"
+SETUP_CMD="$SETUP_CMD && php artisan event:cache"
+SETUP_CMD="$SETUP_CMD && php artisan view:cache"
+SETUP_CMD="$SETUP_CMD && php artisan db:seed --force"
+
+docker exec -i $APP_CONTAINER_NAME sh -c "$SETUP_CMD"
+
+echo "Deployment completed successfully"
