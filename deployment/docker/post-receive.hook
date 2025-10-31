@@ -34,10 +34,12 @@ git --git-dir=$GIT_DIR --work-tree=$GIT_WORK_TREE clean -df
 
 cd $APP_DIR
 
-# Step 2: Decrypt environment file using one-time container before build
-echo "Decrypting docker-compose environment file using one-time container"
+# Step 2: Decrypt environment files using one-time container before build
+echo "Decrypting environment files using one-time container"
 docker run --rm -v $(pwd):/app -w /app php:8.3-cli-alpine sh -c "
-  php artisan env:decrypt --env=production-docker-compose --key=$ENCRYPTION_KEY --force
+  php artisan env:decrypt --env=production-docker-compose --key=$ENCRYPTION_KEY --force &&
+  php artisan env:decrypt --env=production --key=$ENCRYPTION_KEY --force &&
+  mv -f .env.production .env
 " || true
 
 # Step 3: Check if any files under deployment directory have changed
@@ -68,18 +70,11 @@ if ! check_all_containers; then
   exit 1
 fi
 
-# Step 5: Decrypt the production environment file inside the app container
-echo "Decrypting production environment file inside container"
-docker exec -i $APP_CONTAINER_NAME sh -c "
-    php artisan env:decrypt --env=production --key=$ENCRYPTION_KEY --force &&
-    mv -f .env.production .env
-"
-
-# Step 6: Restart app, reverb, and queue containers to load new .env
+# Step 5: Restart app, reverb, and queue containers to load new environment
 echo "Restarting containers to load new environment configuration"
 docker restart $APP_CONTAINER_NAME $REVERB_CONTAINER_NAME $QUEUE_CONTAINER_NAME
 
-# Step 7: Verify containers restarted successfully
+# Step 6: Verify containers restarted successfully
 echo "Verifying containers restarted successfully..."
 sleep 2  # Give containers time to start
 if ! docker ps --format '{{.Names}}' | grep -q "^${APP_CONTAINER_NAME}$"; then
@@ -87,7 +82,7 @@ if ! docker ps --format '{{.Names}}' | grep -q "^${APP_CONTAINER_NAME}$"; then
   exit 1
 fi
 
-# Step 8: Run Laravel setup and cache rebuild inside the app container
+# Step 7: Run Laravel setup and cache rebuild inside the app container
 echo "Running Laravel setup inside container"
 
 # Build the setup command based on whether composer install is needed
