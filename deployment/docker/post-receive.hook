@@ -76,7 +76,13 @@ docker restart $APP_CONTAINER_NAME $REVERB_CONTAINER_NAME $QUEUE_CONTAINER_NAME
 
 # Step 6: Verify containers restarted successfully
 echo "Verifying containers restarted successfully..."
-sleep 2  # Give containers time to start
+# Determine wait time based on whether containers were newly built
+if [ "$COMPOSER_INSTALLED" = true ]; then
+  WAIT_TIME=5  # New build requires more time to start
+else
+  WAIT_TIME=2  # Restart of existing containers
+fi
+sleep $WAIT_TIME
 if ! docker ps --format '{{.Names}}' | grep -q "^${APP_CONTAINER_NAME}$"; then
   echo "Error: App container failed to restart"
   exit 1

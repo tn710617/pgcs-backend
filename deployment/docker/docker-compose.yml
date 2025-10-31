@@ -28,6 +28,7 @@ services:
                 PROJECT_GROUP_ID: ${PROJECT_GROUP_ID:-1000}
         container_name: pgcs-backend
         restart: always
+        command: sh -c "umask 0006 && exec php-fpm -F"
         volumes:
             - ../..:/var/www/html
         networks:
