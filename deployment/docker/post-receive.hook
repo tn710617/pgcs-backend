@@ -34,7 +34,13 @@ git --git-dir=$GIT_DIR --work-tree=$GIT_WORK_TREE clean -df
 
 cd $APP_DIR
 
-# Step 2: Check if any files under deployment directory have changed
+# Step 2: Decrypt environment file using one-time container before build
+echo "Decrypting docker-compose environment file using one-time container"
+docker run --rm -v $(pwd):/app -w /app php:8.3-cli-alpine sh -c "
+  php artisan env:decrypt --env=production-docker-compose --key=$ENCRYPTION_KEY --force
+" || true
+
+# Step 3: Check if any files under deployment directory have changed
 COMPOSER_INSTALLED=false
 
 if git diff --name-only HEAD~1 HEAD | grep -q "^deployment/"; then
@@ -55,18 +61,12 @@ else
   fi
 fi
 
-# Step 3: Verify all containers are running before proceeding
+# Step 4: Verify all containers are running before proceeding
 echo "Verifying all containers are running..."
 if ! check_all_containers; then
   echo "Error: Not all containers are running after startup"
   exit 1
 fi
-
-# Step 4: Decrypt the docker-compose environment file inside the app container
-echo "Decrypting docker-compose environment file inside container"
-docker exec -i $APP_CONTAINER_NAME sh -c "
-    php artisan env:decrypt --env=production-docker-compose --key=$ENCRYPTION_KEY --force
-"
 
 # Step 5: Decrypt the production environment file inside the app container
 echo "Decrypting production environment file inside container"
