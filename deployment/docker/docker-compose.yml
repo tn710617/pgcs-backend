@@ -11,6 +11,8 @@
 #
 # MySQL 和 Redis 應該在 host 上運行，而不是容器化
 
+name: pgcs-backend
+
 services:
     # PHP-FPM 服務 (API Server)
     # - 以 www-data 用戶運行 PHP-FPM
