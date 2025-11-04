@@ -70,6 +70,14 @@ if ! check_all_containers; then
   exit 1
 fi
 
+# Step 4.5: Regenerate caches before restarting (to pick up new .env values)
+echo "Regenerating configuration caches..."
+docker exec -i $APP_CONTAINER_NAME sh -c "
+  php artisan config:cache &&
+  php artisan event:cache &&
+  php artisan route:cache
+"
+
 # Step 5: Restart app, reverb, and queue containers to load new environment
 echo "Restarting containers to load new environment configuration"
 docker restart $APP_CONTAINER_NAME $REVERB_CONTAINER_NAME $QUEUE_CONTAINER_NAME
@@ -88,7 +96,7 @@ if ! docker ps --format '{{.Names}}' | grep -q "^${APP_CONTAINER_NAME}$"; then
   exit 1
 fi
 
-# Step 7: Run Laravel setup and cache rebuild inside the app container
+# Step 7: Run Laravel setup inside the app container
 echo "Running Laravel setup inside container"
 
 # Build the setup command based on whether composer install is needed
@@ -98,10 +106,8 @@ if [ "$COMPOSER_INSTALLED" = false ]; then
   SETUP_CMD="$SETUP_CMD && composer install --prefer-dist --no-ansi --no-interaction --no-progress --no-scripts --optimize-autoloader"
 fi
 
-SETUP_CMD="$SETUP_CMD && php artisan config:cache"
+# Note: config:cache, route:cache, event:cache are already regenerated in Step 4.5
 SETUP_CMD="$SETUP_CMD && php artisan migrate --force"
-SETUP_CMD="$SETUP_CMD && php artisan route:cache"
-SETUP_CMD="$SETUP_CMD && php artisan event:cache"
 SETUP_CMD="$SETUP_CMD && php artisan view:cache"
 SETUP_CMD="$SETUP_CMD && php artisan db:seed --force"
 
