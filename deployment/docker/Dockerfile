@@ -1,4 +1,5 @@
-FROM joseluisq/php-fpm:8.3
+# 使用官方 image 並鎖定修補版本 (8.3.36 修補 php2shell)，升級時一併更新此處
+FROM php:8.3.36-fpm-alpine
 
 # Build Arguments - 必須從 docker-compose.yml 傳入，與 .env.production-docker-compose 中的值對應
 # 這些參數用於創建與 host 用戶匹配的容器用戶，確保文件權限正確
@@ -26,18 +27,27 @@ RUN addgroup -g ${PROJECT_GROUP_ID} ${PROJECT_USER_NAME} && \
     adduser -D -u ${PROJECT_USER_ID} -G ${PROJECT_USER_NAME} ${PROJECT_USER_NAME} && \
     adduser www-data ${PROJECT_USER_NAME}
 
-RUN php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');" && \
-    php composer-setup.php && \
-    mv composer.phar /usr/local/bin/composer
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 
-ADD --chmod=0755 https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions /usr/local/bin/
+ADD --chmod=0755 https://github.com/mlocati/docker-php-extension-installer/releases/download/2.9.11/install-php-extensions /usr/local/bin/
+
+# 只安裝專案需要的 PHP extension (pcntl 供 queue:work 逾時與 Reverb 訊號處理使用)
+# redis 為 PECL extension，install-php-extensions 在 Alpine 3.24 不會自動安裝 autoconf，
+# 因此先自行安裝 PHPIZE_DEPS，編譯完成後移除
+RUN apk add --no-cache --virtual .phpize-build-deps ${PHPIZE_DEPS} && \
+    install-php-extensions pdo_mysql redis pcntl bcmath intl mbstring zip opcache && \
+    apk del .phpize-build-deps
 
 # Install requirements
-RUN apk add git pcre-dev ${PHPIZE_DEPS} && \
-    apk add --no-cache mysql-client mariadb-connector-c && \
-    apk add --no-cache supervisor logrotate && \
-    rm -rf /tmp/pear && \
-    rm -rf /var/cache/apk/*
+# Alpine 的 mysql-client 實為 MariaDB 11 客戶端：
+# - 需要 mariadb-connector-c 提供 caching_sha2_password plugin 才能登入 MySQL 8
+# - 預設會驗證伺服器憑證，MySQL 8 的自簽憑證會被拒絕，因此略過驗證
+RUN apk add --no-cache git mysql-client mariadb-connector-c supervisor logrotate && \
+    printf "[client]\nskip-ssl-verify-server-cert\n" > /etc/my.cnf.d/zz-skip-ssl-verify.cnf
+
+# 使用 production php.ini，並隱藏 X-Powered-By
+RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" && \
+    printf "expose_php = Off\n" > "$PHP_INI_DIR/conf.d/zz-security.ini"
 
 COPY . .
 COPY ${DEPLOYMENT_PATH}/php/www.conf /usr/local/etc/php-fpm.d/www.conf
