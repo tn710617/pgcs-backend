@@ -2,9 +2,8 @@
 
 namespace App\Providers;
 
-use App\Models\User;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -22,12 +21,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        Auth::viaRequest('simple', function (Request $request) {
-            if (! $request->bearerToken()) {
-                return null;
-            }
-
-            return User::find($request->bearerToken());
+        // 每次登入(密碼、passkey、連結註冊)都算一次上線,給管理頁的「最後上線時間」
+        Event::listen(Login::class, function (Login $event) {
+            $event->user->forceFill(['last_seen_at' => now()])->saveQuietly();
         });
     }
 }

@@ -17,11 +17,14 @@ class UserAuthControllerTest extends TestCase
             'current_room_id' => MessageRoom::factory()->create(),
         ])->create();
 
-        $this->getJson(route('users.auth.get-self', ['user_id' => $user->id]))
+        $this->actingAs($user)
+            ->getJson(route('users.auth.get-self'))
             ->assertJson([
                 'data' => [
                     'id' => $user->id,
-                    'user_name' => $user->user_name,
+                    'display_name' => $user->display_name,
+                    'role' => 'invitee',
+                    'has_passkey' => false,
                     'current_room' => [
                         'id' => $user->currentMessageRoom->id,
                         'room_name' => $user->currentMessageRoom->room_name,
@@ -30,19 +33,8 @@ class UserAuthControllerTest extends TestCase
             ]);
     }
 
-    public function test_can_register()
+    public function test_guest_gets_401_on_self()
     {
-        $expectation = [
-            'secret' => config('custom.secret'),
-        ];
-
-        $this->postJson(route('users.auth.register'), [
-            'secret' => $expectation['secret'],
-        ])->assertJsonStructure([
-            'data' => [
-                'id',
-                'user_name',
-            ],
-        ]);
+        $this->getJson(route('users.auth.get-self'))->assertUnauthorized();
     }
 }

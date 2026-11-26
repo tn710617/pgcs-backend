@@ -27,7 +27,7 @@ class MessageControllerTest extends TestCase
             'end_at' => '1112',
         ];
 
-        $this->actingAs($user, 'simple');
+        $this->actingAs($user);
 
         $this->postJson(route('messages.store'), $expectation)
             ->assertCreated();
@@ -40,50 +40,23 @@ class MessageControllerTest extends TestCase
 
     public function test_can_index_messages()
     {
-        $expectation = [
-            'user_id' => User::factory()->create([
-                'current_room_id' => MessageRoom::factory()->create()->id,
-            ])->id,
-        ];
-
-        $room = User::find($expectation['user_id'])->currentMessageRoom;
+        $user = User::factory()->create([
+            'current_room_id' => MessageRoom::factory()->create()->id,
+        ]);
 
         $messages = Message::factory()->count(10)->create([
-            'message_room_id' => $room->id,
-            'user_id' => $expectation['user_id'],
-        ])->sortByDesc('created_at');
+            'message_room_id' => $user->current_room_id,
+            'user_id' => $user->id,
+        ]);
 
-        $this->withHeader('Authorization', "Bearer {$expectation['user_id']}")
-            ->get(route('messages.index', $expectation))
-            ->assertJsonCount(5, 'data')
-            ->assertJson([
-                'data' => [
-                    [
-                        'id' => $messages[0]->id,
-                        'message_content' => $messages[0]->message_content,
-                        'created_at' => $messages[0]->created_at->toDateTimeString(),
-                    ],
-                    [
-                        'id' => $messages[1]->id,
-                        'message_content' => $messages[1]->message_content,
-                        'created_at' => $messages[1]->created_at->toDateTimeString(),
-                    ],
-                    [
-                        'id' => $messages[2]->id,
-                        'message_content' => $messages[2]->message_content,
-                        'created_at' => $messages[2]->created_at->toDateTimeString(),
-                    ],
-                    [
-                        'id' => $messages[3]->id,
-                        'message_content' => $messages[3]->message_content,
-                        'created_at' => $messages[3]->created_at->toDateTimeString(),
-                    ],
-                    [
-                        'id' => $messages[4]->id,
-                        'message_content' => $messages[4]->message_content,
-                        'created_at' => $messages[4]->created_at->toDateTimeString(),
-                    ],
-                ],
-            ]);
+        $response = $this->actingAs($user)
+            ->getJson(route('messages.index'))
+            ->assertOk()
+            ->assertJsonCount(10, 'data');
+
+        $this->assertEqualsCanonicalizing(
+            $messages->pluck('id')->all(),
+            $response->collect('data')->pluck('id')->all(),
+        );
     }
 }

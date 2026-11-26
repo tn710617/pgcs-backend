@@ -18,7 +18,7 @@ class MessageRoomControllerTest extends TestCase
             'current_room_id' => MessageRoom::factory()->create()->id,
         ]);
 
-        $this->actingAs($user, 'simple')
+        $this->actingAs($user)
             ->post(route('message-rooms.leave'))
             ->assertNoContent();
 
@@ -30,7 +30,7 @@ class MessageRoomControllerTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user, 'simple')
+        $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => 'New Room',
             ])
@@ -51,7 +51,7 @@ class MessageRoomControllerTest extends TestCase
         $user = User::factory()->create();
         $password = 'pass1234';
 
-        $this->actingAs($user, 'simple')
+        $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => 'Password Protected Room',
                 'password' => $password,
@@ -75,7 +75,7 @@ class MessageRoomControllerTest extends TestCase
             'password' => null,
         ]);
 
-        $this->actingAs($user, 'simple')
+        $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => 'Public Room',
             ])
@@ -94,7 +94,7 @@ class MessageRoomControllerTest extends TestCase
             'password' => Hash::make($password),
         ]);
 
-        $this->actingAs($user, 'simple')
+        $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => 'Protected Room',
                 'password' => $password,
@@ -113,7 +113,7 @@ class MessageRoomControllerTest extends TestCase
             'password' => Hash::make('correctp'),
         ]);
 
-        $this->actingAs($user, 'simple')
+        $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => 'Protected Room',
                 'password' => 'wrongpas',
@@ -132,7 +132,7 @@ class MessageRoomControllerTest extends TestCase
             'password' => Hash::make('reqpwd123'),
         ]);
 
-        $this->actingAs($user, 'simple')
+        $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => 'Protected Room',
             ])
@@ -149,7 +149,7 @@ class MessageRoomControllerTest extends TestCase
             'current_room_id' => $room->id,
         ]);
 
-        $this->actingAs($user, 'simple')
+        $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => $room->room_name,
             ])
@@ -166,7 +166,7 @@ class MessageRoomControllerTest extends TestCase
             'user_count' => 0,
         ]);
 
-        $this->actingAs($user, 'simple')
+        $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => $room->room_name,
             ])
@@ -188,7 +188,7 @@ class MessageRoomControllerTest extends TestCase
             'current_room_id' => $oldRoom->id,
         ]);
 
-        $this->actingAs($user, 'simple')
+        $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => $newRoom->room_name,
             ])
@@ -204,7 +204,7 @@ class MessageRoomControllerTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $response = $this->actingAs($user, 'simple')
+        $response = $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), []);
 
         $response->assertUnprocessable();
@@ -215,7 +215,7 @@ class MessageRoomControllerTest extends TestCase
         $user = User::factory()->create();
         $tooLongName = str_repeat('a', 256);
 
-        $response = $this->actingAs($user, 'simple')
+        $response = $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => $tooLongName,
             ]);
@@ -227,7 +227,7 @@ class MessageRoomControllerTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $response = $this->actingAs($user, 'simple')
+        $response = $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => 'Test Room',
                 'password' => 'abc', // Too short
@@ -241,7 +241,7 @@ class MessageRoomControllerTest extends TestCase
         $user = User::factory()->create();
         $tooLongPassword = str_repeat('a', 9); // Exceeds 8 char limit
 
-        $response = $this->actingAs($user, 'simple')
+        $response = $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => 'Test Room',
                 'password' => $tooLongPassword,
@@ -258,13 +258,13 @@ class MessageRoomControllerTest extends TestCase
             'user_count' => 0,
         ]);
 
-        $this->actingAs($user1, 'simple')
+        $this->actingAs($user1)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => $room->room_name,
             ])
             ->assertNoContent();
 
-        $this->actingAs($user2, 'simple')
+        $this->actingAs($user2)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => $room->room_name,
             ])
