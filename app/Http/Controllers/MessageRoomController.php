@@ -13,7 +13,7 @@ class MessageRoomController extends Controller
 
     public function createOrEnter(MessageRoomCreateOrEnterRequest $request)
     {
-        $user = Auth::guard('simple')->user();
+        $user = Auth::user();
 
         $currentRoom = $user->currentMessageRoom;
 
@@ -43,7 +43,7 @@ class MessageRoomController extends Controller
 
     public function leave()
     {
-        $user = Auth::guard('simple')->user();
+        $user = Auth::user();
 
         $currentUserRoomId = $user->currentMessageRoom;
 

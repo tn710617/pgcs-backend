@@ -14,7 +14,7 @@ class MessageController extends Controller
 {
     public function destroy(Message $message)
     {
-        $user = Auth::guard('simple')->user();
+        $user = Auth::user();
 
         if ($message->user()->isNot($user)) {
             abort(403);
@@ -31,7 +31,7 @@ class MessageController extends Controller
 
     public function store(MessageCreateRequest $request)
     {
-        $user = Auth::guard('simple')->user();
+        $user = Auth::user();
 
         abort_if(is_null($user->current_room_id), 403);
 
@@ -55,7 +55,7 @@ class MessageController extends Controller
 
     public function index()
     {
-        $user = Auth::guard('simple')->user();
+        $user = Auth::user();
 
         abort_if(is_null($user->currentMessageRoom), 403);
 
