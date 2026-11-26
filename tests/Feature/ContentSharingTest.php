@@ -221,6 +221,24 @@ class ContentSharingTest extends TestCase
         $this->assertSame("/api/messages/{$message->id}/file", $item['file']['url']);
     }
 
+    public function test_the_file_type_follows_the_file_name_and_falls_back_to_the_content(): void
+    {
+        // fake 檔的 getMimeType() 只看檔名,量不到「看內容」;兩案都用真的暫存檔
+        $real = function (string $content, string $name): UploadedFile {
+            $path = tempnam(sys_get_temp_dir(), 'up');
+            file_put_contents($path, $content);
+
+            return new UploadedFile($path, $name, null, null, true);
+        };
+
+        // 內容的開頭像 Windows 執行檔,只看內容會猜成 application/x-dosexec
+        $this->upload($real("MZ\x90\x00".str_repeat('長', 100), '長文.txt'))->assertCreated();
+        $this->upload($real("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n1 0 obj\n<<>>\nendobj\n", '無副檔名'))->assertCreated();
+
+        $this->assertSame('text/plain', Message::where('file_name', '長文.txt')->value('file_mime'));
+        $this->assertSame('application/pdf', Message::where('file_name', '無副檔名')->value('file_mime'));
+    }
+
     public function test_sending_neither_text_nor_file_or_both_is_rejected(): void
     {
         $this->postJson(route('messages.store'), [])->assertUnprocessable();

@@ -11,7 +11,7 @@ return [
     'max_file_kilobytes' => 50 * 1024,
 
     // 全站上傳總量,位元組;滿了暫停上傳,直到舊檔到期清出空間
-    'total_bytes' => 5 * 1024 * 1024 * 1024,
+    'total_bytes' => (int) env('UPLOADS_TOTAL_BYTES', 5 * 1024 * 1024 * 1024),
 
     // 一則文字最多幾個字元
     'max_text_characters' => 50_000,

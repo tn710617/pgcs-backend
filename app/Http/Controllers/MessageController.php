@@ -8,8 +8,10 @@ use App\Http\Requests\MessageCreateRequest;
 use App\Http\Resources\MessageCollection;
 use App\Models\Message;
 use App\Models\MessageRoom;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Mime\MimeTypes;
 
 class MessageController extends Controller
 {
@@ -57,7 +59,7 @@ class MessageController extends Controller
                 'file_path' => Storage::disk(config('uploads.disk'))->putFile($user->current_room_id, $file),
                 'file_name' => $file->getClientOriginalName(),
                 'file_size' => $file->getSize(),
-                'file_mime' => $file->getMimeType(),
+                'file_mime' => $this->mimeOf($file),
             ];
         } else {
             $attributes['message_content'] = $request->input('message_content');
@@ -85,6 +87,18 @@ class MessageController extends Controller
             ->get();
 
         return MessageCollection::make($messages);
+    }
+
+    /**
+     * 先照檔名的副檔名;沒有副檔名或認不得,才看檔案內容猜。
+     * 只看內容會猜錯:一段全是中文的 .txt 被猜成 application/x-dosexec(2026-11-26 在瀏覽器上傳時量到)。
+     */
+    private function mimeOf(UploadedFile $file): string
+    {
+        $extension = strtolower(pathinfo($file->getClientOriginalName(), PATHINFO_EXTENSION));
+        $byName = $extension === '' ? null : (MimeTypes::getDefault()->getMimeTypes($extension)[0] ?? null);
+
+        return $byName ?? $file->getMimeType() ?? 'application/octet-stream';
     }
 
     /**
