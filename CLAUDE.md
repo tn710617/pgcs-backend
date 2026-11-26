@@ -21,7 +21,8 @@
 ## 登入怎麼運作
 
 - 登入狀態放在 session cookie(`bootstrap/app.php` 給 `api` 群組加了 session 與 CSRF 中介層),
-  前端改狀態的請求要帶 `X-XSRF-TOKEN`。
+  前端改狀態的請求要帶 `X-XSRF-TOKEN`。正式站的瀏覽器不直接打這裡:前端網站把 `/api/*` 與 `/broadcasting/auth`
+  代轉過來(前端 `next.config.ts`),cookie 因此屬於網站的網域,`SESSION_DOMAIN` 留 null、`WEBAUTHN_RP_ID` 填網站網域。
 - 擁有者:`POST api/auth/owner/login`,比對環境設定的 `OWNER_EMAIL` 與 `OWNER_PASSWORD_HASH`;
   雜湊用 `php artisan owner:hash-password` 產生。
 - passkey:`app/Auth/PasskeyService.php`(驗章用 `lbuchs/webauthn`)。測試用 `tests/Support/FakeAuthenticator.php`

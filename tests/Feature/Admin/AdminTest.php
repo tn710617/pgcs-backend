@@ -109,6 +109,20 @@ class AdminTest extends TestCase
         $this->assertModelExists($message);
     }
 
+    public function test_removing_an_invitee_lowers_the_head_count_of_the_room_they_were_in(): void
+    {
+        $this->jar = $this->inviteeJar;
+        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '大廳'])->assertSuccessful();
+        $room = MessageRoom::where('room_name', '大廳')->firstOrFail();
+        $this->jar = $this->ownerJar;
+        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '大廳'])->assertSuccessful();
+        $this->assertSame(2, $room->fresh()->user_count);
+
+        $this->browserJson('DELETE', "/api/admin/invitees/{$this->invitee->id}")->assertNoContent();
+
+        $this->assertSame(1, $room->fresh()->user_count);
+    }
+
     public function test_owner_cannot_remove_themself_through_the_invitee_endpoint(): void
     {
         $this->jar = $this->ownerJar;

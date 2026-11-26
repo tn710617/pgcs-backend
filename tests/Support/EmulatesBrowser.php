@@ -64,6 +64,8 @@ trait EmulatesBrowser
         $this->defaultHeaders = [];
 
         $this->app['auth']->forgetGuards();
+        // 資料庫 session 記「誰的 session」時查的是這個單例;不清會一直記成第一個請求的那個人
+        $this->app->forgetInstance('auth.driver');
         $this->app['session']->forgetDrivers();
         $this->app->forgetInstance('session.store');
     }

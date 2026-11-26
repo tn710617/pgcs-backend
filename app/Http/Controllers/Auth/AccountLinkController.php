@@ -112,6 +112,12 @@ class AccountLinkController extends Controller
                 ])
                 : $locked->user;
 
+            if ($locked->type === AccountLink::TYPE_REBIND) {
+                // 重綁是為手機遺失或被偷而設:舊的 passkey 全部作廢,舊裝置上的登入也一併登出(決策 3vsz-2e)
+                $user->passkeys()->delete();
+                $user->endAllSessions();
+            }
+
             $user->passkeys()->create([
                 'name' => $data['device_name'],
                 'credential_id' => $verified['credential_id'],
