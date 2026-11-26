@@ -7,9 +7,10 @@ use Illuminate\Testing\TestResponse;
 /**
  * 讓測試像一台瀏覽器:手上只有一罐 cookie,每一個請求都只帶這罐 cookie,
  * 並把回應裡的 Set-Cookie 收回罐子。每個請求之前把伺服器端記在記憶體裡的
- * session 與登入狀態清掉,所以「登入狀態」只能靠 cookie 帶過去 ——
- * 少了這一步,Laravel 測試會在同一個 app 裡沿用上一個請求的 session,
- * 「不帶 cookie 得 401」那種測試就會假綠。
+ * session 與登入狀態清掉,所以「登入狀態」只能靠 cookie 帶過去。
+ * Laravel 測試的每個請求都跑在同一個 app 裡:2026-11-26 拿掉這一步跑 CookieCredentialTest,
+ * 不帶 cookie 的請求照樣拿到 200 —— 上一個請求的登入狀態留在記憶體裡,
+ * 那樣「帶 cookie 得 200」也證明不了 cookie 有作用。
  */
 trait EmulatesBrowser
 {
