@@ -94,6 +94,38 @@ class PasskeyTest extends TestCase
         $this->self()->assertUnauthorized();
     }
 
+    public function test_malformed_passkey_responses_are_rejected_not_crashing(): void
+    {
+        $this->actAsOwnerInBrowser();
+        $device = new FakeAuthenticator;
+        $this->addPasskey($device)->assertCreated();
+
+        $broken = [
+            ['id' => $device->credentialIdBase64Url(), 'response' => 'not-an-object'],
+            ['id' => $device->credentialIdBase64Url(), 'response' => [
+                'clientDataJSON' => FakeAuthenticator::b64url('{}'),
+                'authenticatorData' => FakeAuthenticator::b64url('short'),
+                'signature' => FakeAuthenticator::b64url('x'),
+            ]],
+            ['id' => ['nested'], 'response' => []],
+        ];
+
+        foreach ($broken as $credential) {
+            $this->newBrowser();
+            $this->browserJson('POST', '/api/auth/passkey/options')->assertOk();
+            $this->browserJson('POST', '/api/auth/passkey/login', ['credential' => $credential])
+                ->assertUnprocessable();
+        }
+
+        $this->newBrowser();
+        $this->actAsOwnerInBrowser();
+        $this->browserJson('POST', '/api/passkeys/options')->assertOk();
+        $this->browserJson('POST', '/api/passkeys', ['name' => 'x', 'credential' => ['response' => [
+            'clientDataJSON' => FakeAuthenticator::b64url('garbage'),
+            'attestationObject' => FakeAuthenticator::b64url("\xff\x00garbage"),
+        ]]])->assertUnprocessable();
+    }
+
     public function test_adding_a_passkey_requires_being_logged_in(): void
     {
         $this->browserJson('POST', '/api/passkeys/options')->assertUnauthorized();
