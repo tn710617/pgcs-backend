@@ -58,6 +58,7 @@
 - 上傳檔資料夾放在程式目錄**外面**:hook 的 `git checkout -f` / `git clean -df` 只動程式目錄,碰不到它。
 - 執行紀錄留在程式目錄裡:`storage/logs/.gitignore` 忽略其下所有檔,`git clean -df` 不刪被忽略的檔。
 - nginx 不掛上傳檔資料夾、也不把它當公開目錄提供;取檔一律經後端的登入檢查。
+- 到期清除(`model:prune`,每小時)由 queue 容器裡的 supervisor 跑 `schedule:work`(`deployment/docker/supervisor/supervisord.conf`);清除時連實體檔一起刪,所以 queue 也要掛上傳檔資料夾。
 - 上傳檔資料夾的路徑寫在兩處:compose 檔與 hook 的 `UPLOADS_DIR`。改的話兩處一起改(測試比對兩處一致)。
 
 ## 3. 出事怎麼辦

@@ -40,6 +40,7 @@ Route::middleware(['auth', TouchLastSeen::class])->group(function () {
         [MessageRoomController::class, 'createOrEnter'])->name('message-rooms.create-or-enter');
     Route::post('message-rooms/leave', [MessageRoomController::class, 'leave'])->name('message-rooms.leave');
     Route::apiResource('messages', MessageController::class)->only(['store', 'index', 'destroy']);
+    Route::get('messages/{message}/file', [MessageController::class, 'file'])->name('messages.file');
 
     Route::middleware(EnsureOwner::class)->prefix('admin')->name('admin.')->group(function () {
         Route::get('invitees', [InviteeAdminController::class, 'index'])->name('invitees.index');

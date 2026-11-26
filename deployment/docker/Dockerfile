@@ -51,7 +51,9 @@ RUN apk add --no-cache git mysql-client mariadb-connector-c supervisor logrotate
 
 # 使用 production php.ini，並隱藏 X-Powered-By
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" && \
-    printf "expose_php = Off\n" > "$PHP_INI_DIR/conf.d/zz-security.ini"
+    printf "expose_php = Off\n" > "$PHP_INI_DIR/conf.d/zz-security.ini" && \
+    printf "upload_max_filesize = 60M\npost_max_size = 64M\n" > "$PHP_INI_DIR/conf.d/zz-uploads.ini"
+# ↑ 單檔上傳上限 50MB(決策 2vsz-2i,config/uploads.php);php.ini-production 原本是 2M / 8M。nginx 那一層在 nginx/default.conf
 
 COPY . .
 COPY ${DEPLOYMENT_PATH}/php/www.conf /usr/local/etc/php-fpm.d/www.conf

@@ -7,8 +7,9 @@ use App\Events\MessageDeleted;
 use App\Http\Requests\MessageCreateRequest;
 use App\Http\Resources\MessageCollection;
 use App\Models\Message;
-use Illuminate\Support\Carbon;
+use App\Models\MessageRoom;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 
 class MessageController extends Controller
 {
@@ -35,18 +36,35 @@ class MessageController extends Controller
 
         abort_if(is_null($user->current_room_id), 403);
 
-        $messageContent = $request->input('message_content');
-        $endAt = $request->input('end_at');
-        $isHatched = $request->boolean('is_hatched');
-
-        $endAtDateTimeString = $this->getEndAtDateTimeString($isHatched, $endAt);
-
-        $message = Message::create([
-            'message_content' => $messageContent,
+        $attributes = [
             'message_room_id' => $user->current_room_id,
             'user_id' => $user->id,
-            'end_at' => $endAtDateTimeString,
-        ]);
+        ];
+
+        if ($request->hasFile('file')) {
+            $file = $request->file('file');
+
+            // 全站總量滿了就暫停上傳,直到舊檔到期清出空間(決策 2vsz-2i)。
+            // 兩個人同時上傳時兩邊都可能過這一關,最多多出一個檔的量;這裡不鎖。
+            if (Message::storedFileBytes() + $file->getSize() > config('uploads.total_bytes')) {
+                return response()->json([
+                    'code' => 'storage_full',
+                    'message' => '全站上傳空間已滿,舊檔到期清掉之後才能再上傳。',
+                ], 507);
+            }
+
+            $attributes += [
+                'file_path' => Storage::disk(config('uploads.disk'))->putFile($user->current_room_id, $file),
+                'file_name' => $file->getClientOriginalName(),
+                'file_size' => $file->getSize(),
+                'file_mime' => $file->getMimeType(),
+            ];
+        } else {
+            $attributes['message_content'] = $request->input('message_content');
+        }
+
+        $message = Message::create($attributes);
+        MessageRoom::whereKey($user->current_room_id)->update(['last_message_at' => $message->created_at]);
 
         broadcast(new MessageCreated($message))->toOthers();
 
@@ -59,34 +77,32 @@ class MessageController extends Controller
 
         abort_if(is_null($user->currentMessageRoom), 403);
 
-        $messages = Message::whereMessageRoomId($user->current_room_id)->orderByDesc('end_at')->take(20)->get()->sortBy('end_at');
+        // 最新的在最上面;同一秒內的照 ULID(含毫秒時間)排
+        $messages = Message::whereMessageRoomId($user->current_room_id)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->take(20)
+            ->get();
 
         return MessageCollection::make($messages);
     }
 
-    private function getEndAtDateTimeString(bool $isHatched, ?string $endAtString = null): string
+    /**
+     * 用一般連結取檔(<a download>、<img src>、網址列),登入檢查是路由群組的 session cookie(03vsz);
+     * 另外只給目前在那間房的人,與列表的規則相同。
+     */
+    public function file(Message $message)
     {
-        if (blank($endAtString)) {
-            return now()->toDateTimeString();
-        }
+        abort_unless($message->isFile(), 404);
+        abort_unless(Auth::user()->current_room_id === $message->message_room_id, 403);
 
-        $hours = substr($endAtString, 0, 2);
-        $minutes = substr($endAtString, 2, 2);
+        $disk = Storage::disk(config('uploads.disk'));
+        abort_unless($disk->exists($message->file_path), 404);
 
-        // Create a Carbon instance for today with the provided time
-        $now = Carbon::now();
-        $providedTime = Carbon::createFromTime($hours, $minutes, 0, $now->timezone)->subHours(8);
-
-        if (! $isHatched) {
-            $providedTime->addMinutes(45);
-        }
-
-        // If the provided time is less than the current time, add one day
-        if ($providedTime->lessThan($now)) {
-            $providedTime->addDay();
-        }
-
-        // Format the date-time string
-        return $providedTime->toDateTimeString();
+        return $disk->download($message->file_path, $message->file_name, [
+            'Content-Type' => $message->file_mime ?: 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
     }
 }
