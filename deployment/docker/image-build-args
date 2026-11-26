@@ -1,6 +1,6 @@
 # 組 app 映像用的三個 build arg(不是秘密)。deployment/deploy.sh 讀這個檔,把每一行 KEY=value 當 --build-arg 傳。
-# 值要與正式主機上的 pgcs 使用者一致(在主機上 `id pgcs`):容器內的 www-data 屬於這個群組,
-# 掛進來的執行紀錄與上傳檔資料夾在主機上屬於這個使用者,群組對得上才寫得進去。
+# UID / GID 要與正式主機上程式目錄的擁有者一致(部署帳號 blog,在主機上 `id blog`;主機上沒有 pgcs 這個使用者):
+# 容器內的 www-data 屬於這個群組,掛進來的執行紀錄與上傳檔資料夾在主機上屬於這個 UID / GID,對得上才寫得進去。
 PROJECT_USER_NAME=pgcs
 PROJECT_USER_ID=1000
 PROJECT_GROUP_ID=1000

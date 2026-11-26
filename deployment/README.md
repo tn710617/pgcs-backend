@@ -9,7 +9,7 @@
 | `deployment/image-tags.sh` | 本機與主機都用 | 算出某一版要的兩個映像標記 |
 | `deployment/docker/post-receive.hook` | 主機(裝成 `.git/hooks/post-receive`) | 確認映像在 → 換上新容器 → 收尾 |
 | `deployment/docker/docker-compose.yml` | 主機 | 四個服務,只用送上來的映像 |
-| `deployment/docker/image-build-args` | 本機組映像時 | 容器內使用者的 UID / GID,要與主機 `id pgcs` 一致 |
+| `deployment/docker/image-build-args` | 本機組映像時 | 容器內使用者的 UID / GID,要與主機上程式目錄的擁有者(部署帳號 `blog`,`id blog`)一致 |
 
 守著這幾支的是 `tests/Unit/DeploymentScriptsTest.php`(假的 docker 與 ssh,跑真的腳本)。
 
@@ -93,14 +93,14 @@ docker compose -f deployment/docker/docker-compose.yml ps
 
 舊做法是主機自己組映像、在容器裡裝套件、把整個程式目錄掛進容器。切換那一次照下面做,順序不能換:
 
-1. **確認使用者 ID**:在主機上 `id pgcs`。UID / GID 與 `deployment/docker/image-build-args` 不同的話,改那個檔、commit。
+1. **確認使用者 ID**:在主機上 `id blog`(主機上沒有 `pgcs` 這個使用者;程式目錄與 hook 都屬於部署帳號 `blog`)。UID / GID 與 `deployment/docker/image-build-args` 不同的話,改那個檔、commit。2026-11-26 唯讀查過是 `uid=1000 gid=1000`。
 2. **建上傳檔資料夾**:
 
    ```
-   sudo install -d -o pgcs -g pgcs -m 2770 /var/lib/pgcs-backend/uploads
+   sudo install -d -o blog -g blog -m 2770 /var/lib/pgcs-backend/uploads
    ```
 
-   容器裡的 php-fpm 與 queue 以 `www-data` 跑,它屬於 `pgcs` 群組,靠群組權限寫進去。
+   容器裡的 php-fpm 與 queue 屬於容器內的 `pgcs` 群組(GID 1000,在主機上就是 `blog` 群組),靠群組權限寫進去。
 3. **裝新的 hook**:把本機的 `deployment/docker/post-receive.hook` 複製到主機的 `/var/www/html/PGCS-backend/.git/hooks/post-receive`,`chmod +x`,並把裡面 `ENCRYPTION_KEY` 的預設值 `base64:` 換成真的鑰匙(舊 hook 裡那一個)。
    要先裝 hook 再部署:舊 hook 會在主機上組映像。
 4. **放一個測試檔**:在上傳檔資料夾放一個檔,記下 `sha256sum`。
