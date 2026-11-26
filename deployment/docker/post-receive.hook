@@ -1,116 +1,109 @@
 #!/bin/bash
+# 後端主機的 post-receive hook。裝在主機 /var/www/html/PGCS-backend/.git/hooks/post-receive(複製過去,
+# 並把下面 ENCRYPTION_KEY 的預設值換成真的解密鑰匙);逐步說明與怎麼裝見 deployment/README.md。
+#
+# 這支 hook 不組映像、不裝套件(決策 1vsz-2a、1vsz-2c、1vsz-2g):兩個映像在本機組好、經 ssh 送上來
+# (deployment/deploy.sh)。這一版要的映像不在主機上,就在動工作目錄與容器之前停手,舊站照跑。
+# 守著它的是 tests/Unit/DeploymentScriptsTest.php。
+# PGCS_BACKEND_DIR / PGCS_UPLOADS_DIR / PGCS_ENV_KEY 只給那個測試換成暫存的值用;主機上不設它們。
 whoami
 
 set -e
 
-APP_DIR="/var/www/html/PGCS-backend"
+APP_DIR="${PGCS_BACKEND_DIR:-/var/www/html/PGCS-backend}"
+# 上傳檔資料夾(決策 4vsz-2a、4vsz-2c):放在程式目錄外面,下面的 git checkout -f / git clean -df 碰不到它;
+# docker-compose.yml 把它掛進 app 與 queue。改路徑要兩處一起改(測試比對兩處一致)。
+UPLOADS_DIR="${PGCS_UPLOADS_DIR:-/var/lib/pgcs-backend/uploads}"
+ENCRYPTION_KEY="${PGCS_ENV_KEY:-base64:}"  # 裝到主機時把 base64: 換成真的鑰匙(格式:base64:...)
 COMPOSE_FILE="$APP_DIR/deployment/docker/docker-compose.yml"
 APP_CONTAINER_NAME="pgcs-backend"
 REVERB_CONTAINER_NAME="pgcs-reverb"
 QUEUE_CONTAINER_NAME="pgcs-queue"
 NGINX_CONTAINER_NAME="pgcs-nginx"
-ENV_FILE="$APP_DIR/.env.production-docker-compose"
-ENCRYPTION_KEY="base64:"  # TODO: 填入你的加密密钥（格式：base64:...）
 
 echo "Starting deployment..."
 
-# Helper function to check if all required containers are running
-check_all_containers() {
-  local all_running=true
-  for container in $APP_CONTAINER_NAME $REVERB_CONTAINER_NAME $QUEUE_CONTAINER_NAME $NGINX_CONTAINER_NAME; do
-    if ! docker ps --format '{{.Names}}' | grep -q "^${container}$"; then
-      echo "Container $container is not running"
-      all_running=false
-    fi
-  done
-  [ "$all_running" = true ]
-}
-
-# Step 1: Checkout the latest code from main branch
 GIT_DIR=$APP_DIR/.git
 GIT_WORK_TREE=$APP_DIR
+cd $APP_DIR
+
+# Step 0: 在動工作目錄與容器之前,確認這一版走得下去
+IMAGES=$(git --git-dir=$GIT_DIR show main:deployment/image-tags.sh | bash -s -- main) || IMAGES=""
+export PGCS_APP_IMAGE=$(echo "$IMAGES" | sed -n 's/^PGCS_APP_IMAGE=//p')
+export PGCS_NGINX_IMAGE=$(echo "$IMAGES" | sed -n 's/^PGCS_NGINX_IMAGE=//p')
+if [ -z "$PGCS_APP_IMAGE" ] || [ -z "$PGCS_NGINX_IMAGE" ]; then
+  echo "Could not work out which images this version needs (deployment/image-tags.sh in main). 工作目錄與容器都沒有動。"
+  exit 1
+fi
+echo "This version needs $PGCS_APP_IMAGE and $PGCS_NGINX_IMAGE"
+MISSING=""
+for IMAGE in $PGCS_APP_IMAGE $PGCS_NGINX_IMAGE; do
+  docker image inspect "$IMAGE" > /dev/null 2>&1 || MISSING="$MISSING $IMAGE"
+done
+if [ -n "$MISSING" ]; then
+  echo "Image not on this host:$MISSING"
+  echo "先把映像送上來:在本機跑 deployment/deploy.sh(它先送映像、再推程式)。工作目錄與容器都沒有動。"
+  exit 1
+fi
+if [ ! -d "$UPLOADS_DIR" ]; then
+  # 不讓 docker 替它建:docker 會以 root 建出來,容器裡的 www-data 寫不進去
+  echo "Uploads folder $UPLOADS_DIR is missing. 照 deployment/README.md 建好再重推。工作目錄與容器都沒有動。"
+  exit 1
+fi
+if [ "$ENCRYPTION_KEY" = "base64:" ]; then
+  echo "ENCRYPTION_KEY in this hook is still the placeholder. 照 deployment/README.md 填好再重推。工作目錄與容器都沒有動。"
+  exit 1
+fi
+
+# Step 1: 取得這一版的 compose 檔與加密設定檔(主機工作目錄只為這幾份小檔案而留)
 git --git-dir=$GIT_DIR --work-tree=$GIT_WORK_TREE checkout -f main
 git --git-dir=$GIT_DIR --work-tree=$GIT_WORK_TREE clean -df
 
-cd $APP_DIR
+# .env 是單一檔掛載:主機上沒有這個檔時 docker 會建出一個同名資料夾
+touch "$APP_DIR/.env"
 
-# Step 2: Decrypt environment files using one-time container before build
-echo "Decrypting environment files using one-time container"
-docker run --rm -v $(pwd):/app -w /app php:8.3-cli-alpine sh -c "
-  php artisan env:decrypt --env=production-docker-compose --key=$ENCRYPTION_KEY --force &&
-  php artisan env:decrypt --env=production --key=$ENCRYPTION_KEY --force &&
-  mv -f .env.production .env
-" || true
+# Step 2: 換上新容器(compose 檔裡每個服務都設了不拉、也沒有可組的設定:映像不在就失敗,不組也不拉)
+docker compose -f $COMPOSE_FILE up -d
+echo "Running $PGCS_APP_IMAGE and $PGCS_NGINX_IMAGE"
 
-# Step 3: Check if any files under deployment directory have changed
-COMPOSER_INSTALLED=false
-
-if git diff --name-only HEAD~1 HEAD | grep -q "^deployment/"; then
-  echo "Deployment directory changed, rebuilding images"
-  docker compose -f $COMPOSE_FILE --env-file $ENV_FILE build --no-cache
-  docker compose -f $COMPOSE_FILE --env-file $ENV_FILE down || true
-  docker compose -f $COMPOSE_FILE --env-file $ENV_FILE up -d
-  COMPOSER_INSTALLED=true
-else
-  echo "No deployment changes detected"
-
-  # Check if all containers are running
-  if ! check_all_containers; then
-    echo "Not all containers are running, starting them"
-    docker compose -f $COMPOSE_FILE --env-file $ENV_FILE up -d
-  else
-    echo "All containers are running"
+for container in $APP_CONTAINER_NAME $REVERB_CONTAINER_NAME $QUEUE_CONTAINER_NAME $NGINX_CONTAINER_NAME; do
+  if ! docker ps --format '{{.Names}}' | grep -q "^${container}$"; then
+    echo "Error: container $container is not running after compose up"
+    exit 1
   fi
-fi
+done
 
-# Step 4: Verify all containers are running before proceeding
-echo "Verifying all containers are running..."
-if ! check_all_containers; then
-  echo "Error: Not all containers are running after startup"
-  exit 1
-fi
+# Step 3: 用新送上來的後端容器解密正式設定檔(決策 1vsz-2f),寫進掛著的主機 .env
+echo "Decrypting environment file inside $APP_CONTAINER_NAME"
+docker exec -i $APP_CONTAINER_NAME php artisan env:decrypt --env=production --key="$ENCRYPTION_KEY" --filename=.env --force
 
-# Step 4.5: Regenerate caches before restarting (to pick up new .env values)
-echo "Regenerating configuration caches..."
-docker exec -i $APP_CONTAINER_NAME sh -c "
-  php artisan config:cache &&
-  php artisan event:cache &&
-  php artisan route:cache
-"
+# Step 4: 整理設定快取。三個容器各有自己的 bootstrap/cache(不再共用主機程式目錄),每一個都要做
+for container in $APP_CONTAINER_NAME $REVERB_CONTAINER_NAME $QUEUE_CONTAINER_NAME; do
+  echo "Caching config in $container"
+  docker exec -i $container php artisan config:cache
+done
 
-# Step 5: Restart app, reverb, and queue containers to load new environment
+# Step 5: 重啟常駐程式,讓它們讀到新設定;nginx 重讀一次,換掉它記著的舊 app 位址
 echo "Restarting containers to load new environment configuration"
 docker restart $APP_CONTAINER_NAME $REVERB_CONTAINER_NAME $QUEUE_CONTAINER_NAME
+docker exec $NGINX_CONTAINER_NAME nginx -s reload
 
-# Step 6: Verify containers restarted successfully
-echo "Verifying containers restarted successfully..."
-# Determine wait time based on whether containers were newly built
-if [ "$COMPOSER_INSTALLED" = true ]; then
-  WAIT_TIME=5  # New build requires more time to start
-else
-  WAIT_TIME=2  # Restart of existing containers
-fi
-sleep $WAIT_TIME
-if ! docker ps --format '{{.Names}}' | grep -q "^${APP_CONTAINER_NAME}$"; then
-  echo "Error: App container failed to restart"
-  exit 1
-fi
+# Step 6: 更新資料庫結構、補初始資料
+echo "Running migrations and seeders"
+docker exec -i $APP_CONTAINER_NAME php artisan migrate --force
+docker exec -i $APP_CONTAINER_NAME php artisan db:seed --force
 
-# Step 7: Run Laravel setup inside the app container
-echo "Running Laravel setup inside container"
-
-# Build the setup command based on whether composer install is needed
-SETUP_CMD="git config --global --add safe.directory /var/www/html"
-
-if [ "$COMPOSER_INSTALLED" = false ]; then
-  SETUP_CMD="$SETUP_CMD && composer install --prefer-dist --no-ansi --no-interaction --no-progress --no-scripts --optimize-autoloader"
-fi
-
-# Note: config:cache, route:cache, event:cache are already regenerated in Step 4.5
-SETUP_CMD="$SETUP_CMD && php artisan migrate --force"
-SETUP_CMD="$SETUP_CMD && php artisan view:cache"
-SETUP_CMD="$SETUP_CMD && php artisan db:seed --force"
-
-docker exec -i $APP_CONTAINER_NAME sh -c "$SETUP_CMD"
+# Step 7: 部署成功,刪掉主機上沒在用的舊映像(決策 1vsz-2j;不為退版保留,1vsz-2h)。
+# 只刪這一套自己標過的(deployment/image-tags.sh 的兩種形狀);:latest 與別的專案的映像不碰。
+prune_old_images() {
+  docker image ls "$1" --format '{{.Repository}}:{{.Tag}}' | grep -E "^$1:$2\$" | while read -r IMAGE; do
+    if [ "$IMAGE" != "$3" ]; then
+      echo "Removing old image $IMAGE"
+      docker image rm "$IMAGE" || echo "Could not remove $IMAGE, left in place"
+    fi
+  done
+}
+prune_old_images pgcs-backend-app '[0-9a-f]{12}' "$PGCS_APP_IMAGE"
+prune_old_images pgcs-backend-nginx 'cfg-[0-9a-f]{12}' "$PGCS_NGINX_IMAGE"
 
 echo "Deployment completed successfully"

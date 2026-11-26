@@ -1,80 +1,73 @@
-# Pokemon Go Coordinate Sharing - Docker Compose 配置
-# 用於生產環境部署，需要配合 .env.production-docker-compose 使用
+# Pokemon Go Coordinate Sharing 後端 - Docker Compose 配置(正式環境)
 #
-# 使用方式：
-#   1. 確保 .env.production-docker-compose 中設定了以下變數：
-#      - PROJECT_USER_NAME: 專案用戶名稱 (與 host 用戶名稱一致，預設: pgcs)
-#      - PROJECT_USER_ID: 專案用戶 UID (執行 `id -u <username>` 查看，預設: 1000)
-#      - PROJECT_GROUP_ID: 專案群組 GID (執行 `id -g <username>` 查看，預設: 1000)
-#   2. 構建：docker-compose build
-#   3. 啟動：docker-compose up -d
+# 這份 compose 不組映像,也不從任何映像存放處拉(決策 1vsz-2a、1vsz-2c,票 02vsz):
+#   - 兩個映像在需求方的電腦上組好、經 ssh 送上主機(deployment/deploy.sh);
+#   - 要用哪一版由環境變數 PGCS_APP_IMAGE / PGCS_NGINX_IMAGE 指定,值是 deployment/image-tags.sh 算出來的;
+#     主機上的 post-receive hook 每次部署自己算、自己 export。手動跑 compose 時先在主機程式目錄
+#     `export $(bash deployment/image-tags.sh main)`(見 deployment/README.md)。
+#   - 每個服務都設了不拉:映像不在主機上時 `up` 直接失敗,不組也不拉。
 #
-# MySQL 和 Redis 應該在 host 上運行，而不是容器化
+# 程式碼與套件都在映像裡;主機只掛三樣進來(決策 4vsz-2a):
+#   - 執行紀錄:主機程式目錄的 storage/logs(git clean -df 不刪被忽略的檔,紀錄留得住)
+#   - 正式設定檔:主機程式目錄的 .env(hook 在新容器裡解密寫進來)
+#   - 上傳檔資料夾:/var/lib/pgcs-backend/uploads,在程式目錄外面,部署的清理碰不到它(決策 4vsz-2c);
+#     掛到 app(收上傳、送檔案)與 queue(背景工作)。到期清除若排在別的容器跑,那個容器也要掛。路徑與 post-receive.hook 的
+#     UPLOADS_DIR 是同一個,改要兩處一起改(tests/Unit/DeploymentScriptsTest.php 比對兩處)。
+#
+# MySQL 和 Redis 在 host 上運行，而不是容器化
 
 name: pgcs-backend
 
 services:
     # PHP-FPM 服務 (API Server)
-    # - 以 www-data 用戶運行 PHP-FPM
-    # - www-data 屬於 PROJECT_USER_NAME 群組，可透過群組權限訪問專案檔案
+    # - 以 www-data 用戶運行 PHP-FPM;www-data 屬於 PROJECT_USER_NAME 群組(deployment/docker/image-build-args),
+    #   可透過群組權限寫進掛進來的執行紀錄與上傳檔資料夾
     # - 不暴露端口（通過容器網絡與 Nginx 通訊）
     app:
-        build:
-            context: ../..
-            dockerfile: deployment/docker/Dockerfile
-            args:
-                PROJECT_USER_NAME: ${PROJECT_USER_NAME:-pgcs}
-                PROJECT_USER_ID: ${PROJECT_USER_ID:-1000}
-                PROJECT_GROUP_ID: ${PROJECT_GROUP_ID:-1000}
+        image: ${PGCS_APP_IMAGE:?先 export PGCS_APP_IMAGE,見 deployment/image-tags.sh}
+        pull_policy: never
         container_name: pgcs-backend
         restart: always
         volumes:
-            - ../..:/var/www/html
+            - ../../.env:/var/www/html/.env
+            - ../../storage/logs:/var/www/html/storage/logs
+            - /var/lib/pgcs-backend/uploads:/var/www/html/storage/app/uploads
         networks:
             - pgcs_net
 
     # Reverb WebSocket 服務
-    # - 運行相同的 PHP-FPM image
-    # - 但執行 Reverb server 而非 PHP-FPM
+    # - 運行相同的 app image,但執行 Reverb server 而非 PHP-FPM
     # - 暴露 6001 端口供客戶端直接連接
     reverb:
-        build:
-            context: ../..
-            dockerfile: deployment/docker/Dockerfile
-            args:
-                PROJECT_USER_NAME: ${PROJECT_USER_NAME:-pgcs}
-                PROJECT_USER_ID: ${PROJECT_USER_ID:-1000}
-                PROJECT_GROUP_ID: ${PROJECT_GROUP_ID:-1000}
+        image: ${PGCS_APP_IMAGE:?先 export PGCS_APP_IMAGE,見 deployment/image-tags.sh}
+        pull_policy: never
         container_name: pgcs-reverb
         restart: always
         command: /bin/sh -c "cd /var/www/html && php artisan reverb:start"
         ports:
-            - "6001:8080"  # Host 6001 -> Container 8000 (Reverb WebSocket)
+            - "6001:8080"  # Host 6001 -> Container 8080 (Reverb WebSocket)
         volumes:
-            - ../..:/var/www/html
+            - ../../.env:/var/www/html/.env
+            - ../../storage/logs:/var/www/html/storage/logs
         networks:
             - pgcs_net
         depends_on:
             - app
 
     # Queue Worker 服務
-    # - 運行相同的 PHP-FPM image
-    # - 但執行 Supervisor 管理多個 queue worker 進程
+    # - 運行相同的 app image,但執行 Supervisor 管理多個 queue worker 進程
     # - 不暴露端口（僅內部使用）
     # - 用於處理異步任務隊列 (QUEUE_CONNECTION=database)
     queue:
-        build:
-            context: ../..
-            dockerfile: deployment/docker/Dockerfile
-            args:
-                PROJECT_USER_NAME: ${PROJECT_USER_NAME:-pgcs}
-                PROJECT_USER_ID: ${PROJECT_USER_ID:-1000}
-                PROJECT_GROUP_ID: ${PROJECT_GROUP_ID:-1000}
+        image: ${PGCS_APP_IMAGE:?先 export PGCS_APP_IMAGE,見 deployment/image-tags.sh}
+        pull_policy: never
         container_name: pgcs-queue
         restart: always
         command: supervisord -c /etc/supervisor/conf.d/supervisord.conf -n
         volumes:
-            - ../..:/var/www/html
+            - ../../.env:/var/www/html/.env
+            - ../../storage/logs:/var/www/html/storage/logs
+            - /var/lib/pgcs-backend/uploads:/var/www/html/storage/app/uploads
         networks:
             - pgcs_net
         depends_on:
@@ -82,23 +75,16 @@ services:
 
     # Nginx 服務
     # - 以 nginx 用戶運行 Nginx (非 root，增強安全性)
-    # - nginx 屬於 PROJECT_USER_NAME 群組，可透過群組權限讀取專案檔案
+    # - 設定檔與網站的公開檔案(public/)都組在映像裡,不掛主機程式目錄(deployment/docker/nginx/Dockerfile)
     # - 監聽容器內 8080 端口 (非特權端口)，映射到 host 的 9101 端口
     # - 代理 PHP 請求到 app 服務的 9000 端口
     nginx:
-        build:
-            context: ../..
-            dockerfile: deployment/docker/nginx/Dockerfile
-            args:
-                PROJECT_USER_NAME: ${PROJECT_USER_NAME:-pgcs}
-                PROJECT_USER_ID: ${PROJECT_USER_ID:-1000}
-                PROJECT_GROUP_ID: ${PROJECT_GROUP_ID:-1000}
+        image: ${PGCS_NGINX_IMAGE:?先 export PGCS_NGINX_IMAGE,見 deployment/image-tags.sh}
+        pull_policy: never
         container_name: pgcs-nginx
         restart: always
         ports:
             - "9101:8080"  # Host 9101 -> Container 8080
-        volumes:
-            - ../..:/var/www/html
         networks:
             - pgcs_net
         depends_on:
