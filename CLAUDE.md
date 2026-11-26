@@ -30,3 +30,7 @@
 - 邀請與重新綁定連結:`app/Models/AccountLink.php`,資料庫只存 token 的雜湊。
 - 走真正 API 的測試用 `tests/Support/AccountHelpers.php`;它把每個請求之間伺服器記憶體裡的 session 清掉,
   登入狀態只能靠 cookie 帶過去。
+
+## 怎麼部署
+
+看 `deployment/README.md`:本機組好映像送上主機,主機 hook 只換上與收尾;守著它的是 `tests/Unit/DeploymentScriptsTest.php`。
