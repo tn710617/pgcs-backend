@@ -6,6 +6,7 @@ use App\Events\MessageCreated;
 use App\Events\MessageDeleted;
 use App\Http\Requests\MessageCreateRequest;
 use App\Http\Resources\MessageCollection;
+use App\Jobs\SendNewContentPush;
 use App\Models\Message;
 use App\Models\MessageRoom;
 use Illuminate\Http\Request;
@@ -71,7 +72,9 @@ class MessageController extends Controller
         $message = Message::create($attributes);
         MessageRoom::whereKey($user->current_room_id)->update(['last_message_at' => $message->created_at]);
 
+        // 即時頻道只負責讓開著的頁面重抓列表;通知只走網頁推送(決策 6vsz-2h)
         broadcast(new MessageCreated($message))->toOthers();
+        SendNewContentPush::dispatch($message->message_room_id, $user->id);
 
         return response()->json('', 201);
     }

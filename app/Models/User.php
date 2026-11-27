@@ -73,4 +73,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(Passkey::class);
     }
+
+    public function pushSubscriptions(): HasMany
+    {
+        return $this->hasMany(PushSubscription::class);
+    }
 }
