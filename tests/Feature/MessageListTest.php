@@ -51,6 +51,14 @@ class MessageListTest extends TestCase
         return $this->getJson(route('messages.index', array_filter(['before' => $before])))->assertOk();
     }
 
+    private function since(Message $oldest)
+    {
+        return $this->getJson(route('messages.index', [
+            'since' => $oldest->created_at->toIso8601String(),
+            'since_id' => $oldest->id,
+        ]));
+    }
+
     public function test_the_list_is_oldest_first_so_the_newest_is_at_the_bottom(): void
     {
         foreach (['first', 'second', 'third'] as $text) {
@@ -149,5 +157,69 @@ class MessageListTest extends TestCase
         $this->seedMessages([Carbon::parse('2026-11-27 06:30:15', 'UTC')]);
 
         $this->assertSame('2026-11-27T06:30:15+00:00', $this->list()->json('data.0.created_at'));
+    }
+
+    public function test_since_returns_everything_from_that_message_to_the_newest_and_paging_back_continues_from_there(): void
+    {
+        $start = Carbon::now()->subHour()->startOfSecond();
+        // 同一秒好幾則,`since` 那一則夾在同一秒的中間
+        $texts = $this->seedMessages(array_map(fn ($i) => $start->copy()->addSeconds(intdiv($i, 4)), range(0, 49)));
+        $oldest = Message::where('message_content', $texts[10])->sole();
+
+        $response = $this->since($oldest)->assertOk();
+
+        $this->assertSame(array_slice($texts, 10), $response->collect('data')->pluck('message_content')->all());
+        $before = $response->json('meta.before');
+        $this->assertNotNull($before);
+        $this->assertSame(array_slice($texts, 0, 10), $this->list($before)->collect('data')->pluck('message_content')->all());
+
+        // 從第一頁最舊那一則重抓,拿到的游標與第一頁給的是同一串
+        $firstPage = $this->list();
+        $firstOldest = Message::find($firstPage->json('data.0.id'));
+        $this->assertSame($firstPage->json('meta.before'), $this->since($firstOldest)->json('meta.before'));
+    }
+
+    public function test_since_says_nothing_older_when_it_starts_at_the_oldest(): void
+    {
+        $start = Carbon::now()->subHour()->startOfSecond();
+        $texts = $this->seedMessages(array_map(fn ($i) => $start->copy()->addSeconds($i), range(0, 24)));
+
+        $response = $this->since(Message::where('message_content', $texts[0])->sole())->assertOk();
+
+        $this->assertCount(25, $response->json('data'));
+        $this->assertNull($response->json('meta.before'));
+    }
+
+    public function test_since_still_works_after_that_message_is_deleted(): void
+    {
+        $start = Carbon::now()->subHour()->startOfSecond();
+        $texts = $this->seedMessages(array_map(fn ($i) => $start->copy()->addSeconds(intdiv($i, 3)), range(0, 29)));
+        $oldest = Message::where('message_content', $texts[10])->sole();
+        $oldest->delete();
+
+        $response = $this->since($oldest)->assertOk();
+
+        $this->assertSame(array_slice($texts, 11), $response->collect('data')->pluck('message_content')->all());
+        $this->assertSame(array_slice($texts, 0, 10), $this->list($response->json('meta.before'))->collect('data')->pluck('message_content')->all());
+    }
+
+    public function test_since_accepts_a_time_written_in_another_timezone(): void
+    {
+        $texts = $this->seedMessages([
+            Carbon::parse('2026-11-27 06:30:14', 'UTC'),
+            Carbon::parse('2026-11-27 06:30:15', 'UTC'),
+            Carbon::parse('2026-11-27 06:30:16', 'UTC'),
+        ]);
+        $second = Message::where('message_content', $texts[1])->sole();
+
+        $response = $this->getJson(route('messages.index', ['since' => '2026-11-27T14:30:15+08:00', 'since_id' => $second->id]))->assertOk();
+
+        $this->assertSame(array_slice($texts, 1), $response->collect('data')->pluck('message_content')->all());
+    }
+
+    public function test_since_without_its_id_or_with_a_non_date_is_rejected(): void
+    {
+        $this->getJson(route('messages.index', ['since' => '2026-11-27T06:30:15+00:00']))->assertUnprocessable();
+        $this->getJson(route('messages.index', ['since' => 'yesterday-ish', 'since_id' => 'x']))->assertUnprocessable();
     }
 }
