@@ -79,14 +79,16 @@ class MessageController extends Controller
 
         abort_if(is_null($user->currentMessageRoom), 403);
 
-        // 最新的在最上面;同一秒內的照 ULID(含毫秒時間)排
-        $messages = Message::whereMessageRoomId($user->current_room_id)
+        // 一頁 20 則,由新往舊取;同一秒內的照 ULID(含毫秒時間)排。
+        // 游標(`before`)記的是那一頁最舊一則的建立時間與 id,不回頭查那一則,所以它被刪了照樣能往前取。
+        $page = Message::whereMessageRoomId($user->current_room_id)
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->take(20)
-            ->get();
+            ->cursorPaginate(20, ['*'], 'before');
 
-        return MessageCollection::make($messages);
+        // 回給前端的是舊的在上、新的在下(決策 5vsz-2a);meta.before 是 null ⇒ 沒有更早的了
+        return MessageCollection::make($page->getCollection()->reverse()->values())
+            ->additional(['meta' => ['before' => $page->nextCursor()?->encode()]]);
     }
 
     /**

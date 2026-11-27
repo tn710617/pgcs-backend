@@ -181,32 +181,6 @@ class ContentSharingTest extends TestCase
         $this->assertSame('報告.pdf', $payloads[1]['preview']);
     }
 
-    public function test_the_list_is_newest_first_by_creation_time(): void
-    {
-        foreach (['first', 'second', 'third'] as $text) {
-            $this->postJson(route('messages.store'), ['message_content' => $text])->assertCreated();
-            $this->travel(1)->seconds();
-        }
-
-        $this->assertSame(
-            ['third', 'second', 'first'],
-            $this->getJson(route('messages.index'))->collect('data')->pluck('message_content')->all(),
-        );
-    }
-
-    public function test_messages_sent_within_the_same_second_still_list_newest_first(): void
-    {
-        $this->freezeSecond();
-        foreach (['first', 'second', 'third'] as $text) {
-            $this->postJson(route('messages.store'), ['message_content' => $text])->assertCreated();
-        }
-
-        $this->assertSame(
-            ['third', 'second', 'first'],
-            $this->getJson(route('messages.index'))->collect('data')->pluck('message_content')->all(),
-        );
-    }
-
     public function test_a_file_item_in_the_list_says_what_it_is_and_where_to_fetch_it(): void
     {
         $this->upload(UploadedFile::fake()->image('貓.jpg'))->assertCreated();
