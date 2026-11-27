@@ -14,4 +14,5 @@ Artisan::command('inspire', function () {
 /**
  * Schedules
  */
-Schedule::command('model:prune')->daily();
+// 文字與檔案留兩天、房間 30 天沒新內容就刪(決策 2vsz-2b、2vsz-2j);每小時清一次,到期後最多多留一小時
+Schedule::command('model:prune')->hourly();

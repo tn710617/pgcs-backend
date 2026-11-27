@@ -4,27 +4,31 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 
+/**
+ * 一則內容:文字或一個檔案,兩者擇一(決策 2vsz-2i)。
+ * 檔案任何類型都收,所以只驗大小,不驗副檔名或類型。
+ */
 class MessageCreateRequest extends FormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
-            'message_content' => ['required', 'string'],
-            'end_at' => ['nullable', 'string', 'regex:/^(?:[01]\d|2[0-3])[0-5]\d$/'],
-            'is_hatched' => ['nullable', 'bool', 'required_with:end_at'],
+            'message_content' => [
+                'required_without:file', 'prohibits:file', 'nullable', 'string',
+                'max:'.config('uploads.max_text_characters'),
+            ],
+            'file' => [
+                'required_without:message_content', 'file',
+                'max:'.config('uploads.max_file_kilobytes'),
+            ],
         ];
     }
 }

@@ -36,6 +36,13 @@ return [
             'throw' => false,
         ],
 
+        // 房間裡上傳的檔案。不在 public/ 底下:取檔一律經 api/messages/{message}/file 的登入檢查(決策 4vsz-2c)
+        'uploads' => [
+            'driver' => 'local',
+            'root' => storage_path('app/uploads'),
+            'throw' => true,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

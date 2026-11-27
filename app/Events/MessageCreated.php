@@ -32,4 +32,22 @@ class MessageCreated implements ShouldBroadcast
             new PrivateChannel('messageRooms.'.$this->message->message_room_id),
         ];
     }
+
+    /**
+     * 只送短摘要:一則文字最多 50,000 字,整則塞進即時推送會超過推送服務的訊息上限。
+     * 收到的人照這個事件重抓列表,通知只顯示摘要。
+     *
+     * @return array<string, mixed>
+     */
+    public function broadcastWith(): array
+    {
+        return [
+            'message' => [
+                'id' => $this->message->id,
+                'type' => $this->message->type(),
+                'preview' => $this->message->preview(),
+                'user_id' => $this->message->user_id,
+            ],
+        ];
+    }
 }
