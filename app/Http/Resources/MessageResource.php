@@ -26,7 +26,8 @@ class MessageResource extends JsonResource
                 'url' => "/api/messages/{$this->id}/file",
             ] : null,
             'user_id' => $this->user_id,
-            'created_at' => $this->created_at->toDateTimeString(),
+            // 帶時區,前端不必猜後端設的是哪一區(票 06vsz)
+            'created_at' => $this->created_at->toIso8601String(),
         ];
     }
 }

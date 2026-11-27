@@ -8,7 +8,10 @@ use App\Http\Requests\MessageCreateRequest;
 use App\Http\Resources\MessageCollection;
 use App\Models\Message;
 use App\Models\MessageRoom;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Pagination\Cursor;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Mime\MimeTypes;
@@ -73,20 +76,60 @@ class MessageController extends Controller
         return response()->json('', 201);
     }
 
-    public function index()
+    public function index(Request $request)
     {
         $user = Auth::user();
 
         abort_if(is_null($user->currentMessageRoom), 403);
 
-        // 最新的在最上面;同一秒內的照 ULID(含毫秒時間)排
-        $messages = Message::whereMessageRoomId($user->current_room_id)
+        if ($request->has('since')) {
+            return $this->indexSince($request, $user->current_room_id);
+        }
+
+        // 一頁 20 則,由新往舊取;同一秒內的照 ULID(含毫秒時間)排。
+        // 游標(`before`)記的是那一頁最舊一則的建立時間與 id,不回頭查那一則,所以它被刪了照樣能往前取。
+        $page = Message::whereMessageRoomId($user->current_room_id)
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->take(20)
+            ->cursorPaginate(20, ['*'], 'before');
+
+        // 回給前端的是舊的在上、新的在下(決策 5vsz-2a);meta.before 是 null ⇒ 沒有更早的了
+        return MessageCollection::make($page->getCollection()->reverse()->values())
+            ->additional(['meta' => ['before' => $page->nextCursor()?->encode()]]);
+    }
+
+    /**
+     * 整份重抓用:從某一則(含)到最新的全部,舊的在上;meta.before 接得上往前取的那一頁。
+     * 前端已往上載入好幾頁時,重抓一次拿回同一段,不必一頁一頁重要(票 06vsz)。
+     * 起點用那一則的建立時間與 id 兩個值,不回頭查那一則,所以它被刪了照樣能用。
+     */
+    private function indexSince(Request $request, string $roomId)
+    {
+        $validated = $request->validate([
+            'since' => ['required', 'date'],
+            'since_id' => ['required', 'string'],
+        ]);
+        $since = Carbon::parse($validated['since'])->setTimezone(config('app.timezone'));
+        $sinceId = $validated['since_id'];
+
+        $messages = Message::whereMessageRoomId($roomId)
+            ->where(fn ($q) => $q->where('created_at', '>', $since)
+                ->orWhere(fn ($q) => $q->where('created_at', $since)->where('id', '>=', $sinceId)))
+            ->orderBy('created_at')
+            ->orderBy('id')
             ->get();
 
-        return MessageCollection::make($messages);
+        $hasOlder = Message::whereMessageRoomId($roomId)
+            ->where(fn ($q) => $q->where('created_at', '<', $since)
+                ->orWhere(fn ($q) => $q->where('created_at', $since)->where('id', '<', $sinceId)))
+            ->exists();
+
+        // 與 cursorPaginate 自己產的游標同一個形狀:指向起點那一則,往更早的方向取
+        $before = $hasOlder
+            ? (new Cursor(['created_at' => $since->toDateTimeString(), 'id' => $sinceId]))->encode()
+            : null;
+
+        return MessageCollection::make($messages)->additional(['meta' => ['before' => $before]]);
     }
 
     /**
