@@ -161,12 +161,13 @@ class ContentSharingTest extends TestCase
         });
     }
 
-    public function test_the_broadcast_payload_carries_a_short_preview_not_the_whole_text(): void
+    /** 即時頻道只讓開著的頁面重抓列表;內容一律不跟著送(決策 6vsz-2d、2h) */
+    public function test_the_broadcast_payload_carries_neither_the_text_nor_the_file_name(): void
     {
         Event::fake([MessageCreated::class]);
 
-        $this->postJson(route('messages.store'), ['message_content' => Str::repeat('a', 50_000)])->assertCreated();
-        $this->upload(UploadedFile::fake()->create('報告.pdf', 1))->assertCreated();
+        $this->postJson(route('messages.store'), ['message_content' => '秘密的內容'])->assertCreated();
+        $this->upload(UploadedFile::fake()->create('機密報告.pdf', 1))->assertCreated();
 
         $payloads = [];
         Event::assertDispatched(MessageCreated::class, function (MessageCreated $event) use (&$payloads) {
@@ -175,10 +176,10 @@ class ContentSharingTest extends TestCase
             return true;
         });
 
-        $this->assertSame('text', $payloads[0]['type']);
-        $this->assertLessThanOrEqual(200, mb_strlen($payloads[0]['preview']));
-        $this->assertSame('file', $payloads[1]['type']);
-        $this->assertSame('報告.pdf', $payloads[1]['preview']);
+        $this->assertSame(['text', 'file'], array_column($payloads, 'type'));
+        $encoded = json_encode($payloads, JSON_UNESCAPED_UNICODE);
+        $this->assertStringNotContainsString('秘密', $encoded);
+        $this->assertStringNotContainsString('機密報告', $encoded);
     }
 
     public function test_a_file_item_in_the_list_says_what_it_is_and_where_to_fetch_it(): void

@@ -116,6 +116,8 @@ class AccountLinkController extends Controller
                 // 重綁是為手機遺失或被偷而設:舊的 passkey 全部作廢,舊裝置上的登入也一併登出(決策 3vsz-2e)
                 $user->passkeys()->delete();
                 $user->endAllSessions();
+                // 舊裝置也不再收通知,要在新裝置重開(決策 6vsz-2k)
+                $user->pushSubscriptions()->delete();
             }
 
             $user->passkeys()->create([

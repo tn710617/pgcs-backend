@@ -34,8 +34,7 @@ class MessageCreated implements ShouldBroadcast
     }
 
     /**
-     * 只送短摘要:一則文字最多 50,000 字,整則塞進即時推送會超過推送服務的訊息上限。
-     * 收到的人照這個事件重抓列表,通知只顯示摘要。
+     * 不帶文字也不帶檔名:收到的頁面照這個事件重抓列表,通知另外走網頁推送(決策 6vsz-2d、2h)。
      *
      * @return array<string, mixed>
      */
@@ -45,7 +44,6 @@ class MessageCreated implements ShouldBroadcast
             'message' => [
                 'id' => $this->message->id,
                 'type' => $this->message->type(),
-                'preview' => $this->message->preview(),
                 'user_id' => $this->message->user_id,
             ],
         ];

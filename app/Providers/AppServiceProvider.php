@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Push\PushGateway;
+use App\Push\WebPushGateway;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
@@ -13,7 +15,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(PushGateway::class, fn () => new WebPushGateway(config('webpush.vapid')));
     }
 
     /**

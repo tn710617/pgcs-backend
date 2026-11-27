@@ -34,3 +34,12 @@
 ## 怎麼部署
 
 看 `deployment/README.md`:本機組好映像送上主機,主機 hook 只換上與收尾;守著它的是 `tests/Unit/DeploymentScriptsTest.php`。
+
+## 網頁推送(通知)
+
+- 有新內容時 `app/Jobs/SendNewContentPush.php` 推給同房其他帳號的每一台裝置;每台裝置的訂閱在 `push_subscriptions`,
+  前端經 `api/push-subscriptions` 登記 / 取消、從 `api/push-subscriptions/key` 拿公鑰。
+- 金鑰是 `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`(另可給 `VAPID_SUBJECT`,預設 `APP_URL`),用 `php artisan webpush:vapid-keys` 產生;
+  沒設就不送,前端當作不支援。正式站的值放在加密的正式設定檔。
+- 測試把出口換成 `tests/Support/FakePushGateway.php`;真的那一支(`app/Push/WebPushGateway.php`)在
+  `tests/Unit/WebPushGatewayTest.php` 只把網路那一層換成假的。
