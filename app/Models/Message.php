@@ -63,12 +63,6 @@ class Message extends Model
         return $this->isFile() && Str::startsWith((string) $this->file_mime, 'image/');
     }
 
-    /** 給通知與即時推送用的短摘要:文字取前 100 字,檔案用檔名 */
-    public function preview(): string
-    {
-        return $this->isFile() ? (string) $this->file_name : Str::limit((string) $this->message_content, 100);
-    }
-
     /** 全站目前佔用的上傳空間(位元組) */
     public static function storedFileBytes(): int
     {
