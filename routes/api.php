@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Route;
 | 瀏覽器自己帶 cookie,所以一般連結(網址列直接開、<a download>、<img src>)也取得到受保護的資源。
 */
 
-// 未登入也能用的:擁有者密碼登入、passkey 登入、邀請 / 重新綁定連結
+// 未登入也能用的:擁有者密碼登入、passkey 登入、邀請 / 重新綁定 / 加裝置連結
 Route::post('auth/owner/login', [OwnerLoginController::class, 'store'])->name('auth.owner.login');
 Route::post('auth/passkey/options', [PasskeyLoginController::class, 'options'])->name('auth.passkey.options');
 Route::post('auth/passkey/login', [PasskeyLoginController::class, 'store'])->name('auth.passkey.login');
