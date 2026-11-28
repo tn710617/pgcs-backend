@@ -11,6 +11,7 @@ use App\Http\Controllers\MessageController;
 use App\Http\Controllers\MessageRoomController;
 use App\Http\Controllers\PasskeyController;
 use App\Http\Controllers\PushSubscriptionController;
+use App\Http\Controllers\RoomViewController;
 use App\Http\Controllers\UserAuthController;
 use App\Http\Middleware\EnsureOwner;
 use App\Http\Middleware\TouchLastSeen;
@@ -53,6 +54,8 @@ Route::middleware(['auth', TouchLastSeen::class])->group(function () {
     Route::get('push-subscriptions/key', [PushSubscriptionController::class, 'key'])->name('push-subscriptions.key');
     Route::post('push-subscriptions', [PushSubscriptionController::class, 'store'])->name('push-subscriptions.store');
     Route::delete('push-subscriptions', [PushSubscriptionController::class, 'destroy'])->name('push-subscriptions.destroy');
+
+    Route::post('room-views', [RoomViewController::class, 'store'])->name('room-views.store');
 
     Route::middleware(EnsureOwner::class)->prefix('admin')->name('admin.')->group(function () {
         Route::get('invitees', [InviteeAdminController::class, 'index'])->name('invitees.index');

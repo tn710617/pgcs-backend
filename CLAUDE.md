@@ -40,6 +40,9 @@
 
 - 有新內容時 `app/Jobs/SendNewContentPush.php` 推給同房其他帳號的每一台裝置;每台裝置的訂閱在 `push_subscriptions`,
   前端經 `api/push-subscriptions` 登記 / 取消、從 `api/push-subscriptions/key` 拿公鑰。
+- 同帳號任一台一分鐘內回報過正看著那間房,整個帳號都不推,那一則之後也不補送(決策 9vsz-4a、4b):
+  前端分頁在前景且停在房間時定期打 `api/room-views`,記在 `room_views`(`app/Models/RoomView.php` 的 `FRESH_FOR_SECONDS`);
+  同一個回報也經帳號自己的頻道 `users.{id}` 送出 `RoomViewed`,同帳號其他台收到就把未讀數歸零(9vsz-5b)。
 - 金鑰是 `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`(另可給 `VAPID_SUBJECT`,預設 `APP_URL`),用 `php artisan webpush:vapid-keys` 產生;
   沒設就不送,前端當作不支援。正式站的值放在加密的正式設定檔。
 - 測試把出口換成 `tests/Support/FakePushGateway.php`;真的那一支(`app/Push/WebPushGateway.php`)在
