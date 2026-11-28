@@ -6,6 +6,7 @@ use App\Http\Controllers\Auth\AccountLinkController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\OwnerLoginController;
 use App\Http\Controllers\Auth\PasskeyLoginController;
+use App\Http\Controllers\DeviceLinkController;
 use App\Http\Controllers\MessageController;
 use App\Http\Controllers\MessageRoomController;
 use App\Http\Controllers\PasskeyController;
@@ -20,7 +21,7 @@ use Illuminate\Support\Facades\Route;
 | 瀏覽器自己帶 cookie,所以一般連結(網址列直接開、<a download>、<img src>)也取得到受保護的資源。
 */
 
-// 未登入也能用的:擁有者密碼登入、passkey 登入、邀請 / 重新綁定連結
+// 未登入也能用的:擁有者密碼登入、passkey 登入、邀請 / 重新綁定 / 加裝置連結
 Route::post('auth/owner/login', [OwnerLoginController::class, 'store'])->name('auth.owner.login');
 Route::post('auth/passkey/options', [PasskeyLoginController::class, 'options'])->name('auth.passkey.options');
 Route::post('auth/passkey/login', [PasskeyLoginController::class, 'store'])->name('auth.passkey.login');
@@ -36,6 +37,10 @@ Route::middleware(['auth', TouchLastSeen::class])->group(function () {
     Route::post('passkeys/options', [PasskeyController::class, 'options'])->name('passkeys.options');
     Route::post('passkeys', [PasskeyController::class, 'store'])->name('passkeys.store');
     Route::delete('passkeys/{passkey}', [PasskeyController::class, 'destroy'])->name('passkeys.destroy');
+
+    Route::post('device-links/options', [DeviceLinkController::class, 'options'])->name('device-links.options');
+    Route::post('device-links', [DeviceLinkController::class, 'store'])->name('device-links.store');
+    Route::delete('device-links/{link}', [DeviceLinkController::class, 'destroy'])->name('device-links.destroy');
 
     Route::post('message-rooms/create-or-enter',
         [MessageRoomController::class, 'createOrEnter'])->name('message-rooms.create-or-enter');

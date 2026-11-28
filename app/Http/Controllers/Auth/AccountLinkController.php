@@ -15,8 +15,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * 受邀者點邀請連結註冊、或點重新綁定連結重綁 passkey(決策 2vsz-2d、2vsz-2e)。兩種連結走同一套流程:
- * 先查狀態 → 取 passkey 建立選項 → 送回 passkey 完成。
+ * 受邀者點邀請連結註冊、點重新綁定連結重綁 passkey(決策 2vsz-2d、2vsz-2e)、或在新裝置開加裝置連結(決策 9vsz-3a)。
+ * 三種連結走同一套流程:先查狀態 → 取 passkey 建立選項 → 送回 passkey 完成。
  */
 class AccountLinkController extends Controller
 {
@@ -112,6 +112,7 @@ class AccountLinkController extends Controller
                 ])
                 : $locked->user;
 
+            // 加裝置(device)只多綁一把,舊的 passkey、登入、推送訂閱都不動(決策 9vsz-3a)
             if ($locked->type === AccountLink::TYPE_REBIND) {
                 // 重綁是為手機遺失或被偷而設:舊的 passkey 全部作廢,舊裝置上的登入也一併登出(決策 3vsz-2e)
                 $user->passkeys()->delete();
@@ -162,9 +163,14 @@ class AccountLinkController extends Controller
             default => '這條連結已經被作廢。',
         };
 
+        $next = $link->type === AccountLink::TYPE_DEVICE
+            ? '請回已登入的那台,在帳號設定重按「加一台裝置」。'
+            : '請找擁有者再要一條新的。';
+
         return response()->json([
-            'message' => $message.'請找擁有者再要一條新的。',
+            'message' => $message.$next,
             'status' => $status,
+            'type' => $link->type,
         ], 410);
     }
 }

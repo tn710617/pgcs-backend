@@ -20,6 +20,9 @@ return [
     // 邀請連結與重新綁定連結的有效天數(決策 2vsz-2d、2vsz-2e)
     'link_ttl_days' => 7,
 
+    // 自己加裝置的條碼 / 連結的有效分鐘數(決策 9vsz-3b)
+    'device_link_ttl_minutes' => 10,
+
     /*
     | passkey(WebAuthn)。rp_id 要等於前端網址的網域(或它的上層網域),
     | 例如前端在 https://share.example.com,rp_id 就是 share.example.com 或 example.com。
