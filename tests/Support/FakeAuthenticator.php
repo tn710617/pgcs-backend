@@ -94,7 +94,7 @@ class FakeAuthenticator
      * @param  array<string, mixed>  $publicKey
      * @return array<string, mixed>
      */
-    public function assert(array $publicKey, string $userHandle = ''): array
+    public function assert(array $publicKey, string $userHandle = '', bool $userVerified = true): array
     {
         $rpId = $publicKey['rpId'];
         $clientDataJson = json_encode([
@@ -104,8 +104,9 @@ class FakeAuthenticator
         ], JSON_UNESCAPED_SLASHES);
 
         $this->signCount++;
+        // $userVerified = false 模擬只碰了一下、沒刷臉 / 指紋 / 裝置密碼的裝置(只有 UP)
         $authData = hash('sha256', $rpId, true)
-            .chr(0x01 | 0x04) // UP | UV
+            .chr($userVerified ? 0x01 | 0x04 : 0x01) // UP | UV
             .pack('N', $this->signCount);
 
         openssl_sign($authData.hash('sha256', $clientDataJson, true), $signature, $this->key, OPENSSL_ALGO_SHA256);

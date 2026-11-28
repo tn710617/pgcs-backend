@@ -9,7 +9,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
 /**
- * 邀請連結(invite)與重新綁定連結(rebind)。一次性、七天失效、可作廢。
+ * 邀請連結(invite)、重新綁定連結(rebind)、自己加裝置的條碼(device)。一次性、可作廢;
+ * 前兩種七天失效、由擁有者管理,device 十分鐘失效、由本人產生與取消,不列進管理頁(決策 9vsz-3b、9vsz-3c)。
  */
 class AccountLink extends Model
 {
@@ -18,6 +19,11 @@ class AccountLink extends Model
     public const TYPE_INVITE = 'invite';
 
     public const TYPE_REBIND = 'rebind';
+
+    public const TYPE_DEVICE = 'device';
+
+    /** 擁有者管理頁看得到、管得到的種類 */
+    public const ADMIN_TYPES = [self::TYPE_INVITE, self::TYPE_REBIND];
 
     public const STATUS_USABLE = 'usable';
 
@@ -64,7 +70,9 @@ class AccountLink extends Model
             ...$attributes,
             'type' => $type,
             'token_hash' => static::hashToken($token),
-            'expires_at' => now()->addDays(config('accounts.link_ttl_days')),
+            'expires_at' => $type === self::TYPE_DEVICE
+                ? now()->addMinutes(config('accounts.device_link_ttl_minutes'))
+                : now()->addDays(config('accounts.link_ttl_days')),
         ]);
 
         return [$link, $token];

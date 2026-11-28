@@ -27,7 +27,8 @@
   雜湊用 `php artisan owner:hash-password` 產生。
 - passkey:`app/Auth/PasskeyService.php`(驗章用 `lbuchs/webauthn`)。測試用 `tests/Support/FakeAuthenticator.php`
   產生真的簽章,走的是真正的驗證程式。
-- 邀請與重新綁定連結:`app/Models/AccountLink.php`,資料庫只存 token 的雜湊。
+- 邀請連結、重新綁定連結、自己加裝置的連結(`device`,10 分鐘;產生前要驗本人,見 `app/Http/Controllers/DeviceLinkController.php`):
+  `app/Models/AccountLink.php`,資料庫只存 token 的雜湊。
 - 走真正 API 的測試用 `tests/Support/AccountHelpers.php`;它把每個請求之間伺服器記憶體裡的 session 清掉,
   登入狀態只能靠 cookie 帶過去。
 

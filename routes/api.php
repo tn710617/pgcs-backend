@@ -6,6 +6,7 @@ use App\Http\Controllers\Auth\AccountLinkController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\OwnerLoginController;
 use App\Http\Controllers\Auth\PasskeyLoginController;
+use App\Http\Controllers\DeviceLinkController;
 use App\Http\Controllers\MessageController;
 use App\Http\Controllers\MessageRoomController;
 use App\Http\Controllers\PasskeyController;
@@ -36,6 +37,10 @@ Route::middleware(['auth', TouchLastSeen::class])->group(function () {
     Route::post('passkeys/options', [PasskeyController::class, 'options'])->name('passkeys.options');
     Route::post('passkeys', [PasskeyController::class, 'store'])->name('passkeys.store');
     Route::delete('passkeys/{passkey}', [PasskeyController::class, 'destroy'])->name('passkeys.destroy');
+
+    Route::post('device-links/options', [DeviceLinkController::class, 'options'])->name('device-links.options');
+    Route::post('device-links', [DeviceLinkController::class, 'store'])->name('device-links.store');
+    Route::delete('device-links/{link}', [DeviceLinkController::class, 'destroy'])->name('device-links.destroy');
 
     Route::post('message-rooms/create-or-enter',
         [MessageRoomController::class, 'createOrEnter'])->name('message-rooms.create-or-enter');

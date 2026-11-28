@@ -92,16 +92,18 @@ class PasskeyService
     /**
      * navigator.credentials.get() 的選項。不給 $credentialIds 就不指定帳號,讓裝置自己列出 passkey(登入);
      * 給了就只讓裝置拿這幾把出來(已登入的人進有密碼的房)。
+     * $requireUserVerification 為 true 時要裝置必須驗本人(刷臉 / 指紋 / 裝置密碼),
+     * 給加裝置那一步用(決策 9vsz-3d);登入照舊是 preferred。
      *
      * @param  array<int, string>  $credentialIds  base64url
      */
-    public function requestOptions(array $credentialIds = []): object
+    public function requestOptions(array $credentialIds = [], bool $requireUserVerification = false): object
     {
         $webAuthn = $this->webAuthn();
         $args = $webAuthn->getGetArgs(
             array_map(fn (string $id) => ByteBuffer::fromBase64Url($id)->getBinaryString(), $credentialIds),
             config('accounts.webauthn.timeout_seconds'),
-            requireUserVerification: 'preferred',
+            requireUserVerification: $requireUserVerification ? 'required' : 'preferred',
         );
 
         session()->put(self::GET_KEY, $webAuthn->getChallenge()->getBinaryString());
@@ -111,10 +113,12 @@ class PasskeyService
 
     /**
      * 驗證 navigator.credentials.get() 的回應,成功就回那把 passkey(已更新使用時間與計數)。
+     * $requireUserVerification 為 true 時,回應裡沒有「已驗本人」的旗標就算失敗 —— 選項裡寫 required
+     * 只是請瀏覽器照做,真正擋住的是這一道(DeviceLinkTest 有測沒驗本人的回應被拒)。
      *
      * @param  array<string, mixed>  $credential
      */
-    public function verifyAssertion(array $credential): Passkey
+    public function verifyAssertion(array $credential, bool $requireUserVerification = false): Passkey
     {
         $challenge = session()->pull(self::GET_KEY);
 
@@ -138,6 +142,7 @@ class PasskeyService
                 $passkey->public_key,
                 $challenge,
                 $passkey->sign_count,
+                $requireUserVerification,
             );
         } catch (WebAuthnException $e) {
             throw $this->failure('passkey 驗證失敗:'.$e->getMessage());
