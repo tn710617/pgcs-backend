@@ -33,6 +33,7 @@ class MessageRoomControllerTest extends TestCase
         $this->actingAs($user)
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => 'New Room',
+                'create' => true,
             ])
             ->assertNoContent();
 
@@ -55,6 +56,7 @@ class MessageRoomControllerTest extends TestCase
             ->postJson(route('message-rooms.create-or-enter'), [
                 'room_name' => 'Password Protected Room',
                 'password' => $password,
+                'create' => true,
             ])
             ->assertNoContent();
 

@@ -112,7 +112,7 @@ class AdminTest extends TestCase
     public function test_removing_an_invitee_lowers_the_head_count_of_the_room_they_were_in(): void
     {
         $this->jar = $this->inviteeJar;
-        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '大廳'])->assertSuccessful();
+        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '大廳', 'create' => true])->assertSuccessful();
         $room = MessageRoom::where('room_name', '大廳')->firstOrFail();
         $this->jar = $this->ownerJar;
         $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '大廳'])->assertSuccessful();

@@ -27,7 +27,7 @@ class FileDownloadTest extends TestCase
         $this->useDatabaseSessions();
 
         $this->actAsOwnerInBrowser();
-        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '書房'])->assertNoContent();
+        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '書房', 'create' => true])->assertNoContent();
 
         $owner = User::sole();
         $path = Storage::disk('uploads')->putFileAs($owner->current_room_id, UploadedFile::fake()->createWithContent('x', 'hello'), 'stored-name');
@@ -58,7 +58,7 @@ class FileDownloadTest extends TestCase
 
     public function test_someone_logged_in_but_not_in_that_room_gets_403(): void
     {
-        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '別間'])->assertNoContent();
+        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '別間', 'create' => true])->assertNoContent();
 
         $this->browserOpen("/api/messages/{$this->message->id}/file")->assertForbidden();
     }
