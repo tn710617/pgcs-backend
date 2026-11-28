@@ -27,6 +27,7 @@ class RoomPruningTest extends TestCase
         return $this->actingAs($user)->postJson(route('message-rooms.create-or-enter'), array_filter([
             'room_name' => $name,
             'password' => $password,
+            'create' => true,
         ]));
     }
 
@@ -49,6 +50,29 @@ class RoomPruningTest extends TestCase
         $newRoom = MessageRoom::sole();
         $this->assertNotSame($oldRoom->id, $newRoom->id);
         $this->assertNull($newRoom->password, '舊密碼跟著舊房間一起刪了');
+    }
+
+    public function test_pruning_a_password_room_deletes_its_member_list_and_the_same_name_reopens_with_no_members(): void
+    {
+        $alice = User::factory()->create();
+        $bob = User::factory()->create();
+        $this->enter($alice, '秘密基地', 'abcd')->assertNoContent();
+        $this->enter($bob, '秘密基地', 'abcd')->assertNoContent();
+        $oldRoom = MessageRoom::sole();
+        $this->assertSame(2, $oldRoom->members()->count());
+
+        $this->travel(31)->days();
+        $this->artisan('model:prune')->assertSuccessful();
+
+        $this->assertSame(0, \DB::table('message_room_members')->where('message_room_id', $oldRoom->id)->count(), '名單隨房間一起刪(決策 7vsz-4c)');
+
+        // 同名再開:開房的人設了新密碼,其他舊成員不在名單裡,要打新密碼才進得去
+        $this->enter($alice, '秘密基地', 'wxyz')->assertNoContent();
+        $newRoom = MessageRoom::sole();
+        $this->assertNotSame($oldRoom->id, $newRoom->id);
+        $this->assertSame([$alice->id], $newRoom->members()->pluck('users.id')->all());
+        $this->actingAs($bob)->postJson(route('message-rooms.create-or-enter'), ['room_name' => '秘密基地'])
+            ->assertForbidden()->assertJsonPath('reason', 'password_required');
     }
 
     public function test_a_room_with_new_content_within_30_days_is_kept(): void

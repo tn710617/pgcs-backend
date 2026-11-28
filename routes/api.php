@@ -39,6 +39,8 @@ Route::middleware(['auth', TouchLastSeen::class])->group(function () {
 
     Route::post('message-rooms/create-or-enter',
         [MessageRoomController::class, 'createOrEnter'])->name('message-rooms.create-or-enter');
+    Route::post('message-rooms/passkey-options',
+        [MessageRoomController::class, 'passkeyOptions'])->name('message-rooms.passkey-options');
     Route::post('message-rooms/leave', [MessageRoomController::class, 'leave'])->name('message-rooms.leave');
     Route::apiResource('messages', MessageController::class)->only(['store', 'index', 'destroy']);
     Route::get('messages/{message}/file', [MessageController::class, 'file'])->name('messages.file');

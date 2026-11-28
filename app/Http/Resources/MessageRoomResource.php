@@ -18,7 +18,9 @@ class MessageRoomResource extends JsonResource
         return [
             'id' => $this->id,
             'room_name' => $this->room_name,
-            'user_count' => $this->user_count
+            'user_count' => $this->user_count,
+            // 前端拿它判斷要不要閒置上鎖(決策 7vsz-4e、7vsz-5f);密碼本身不送
+            'has_password' => $this->hasPassword(),
         ];
     }
 }

@@ -25,6 +25,10 @@ class MessageRoomCreateOrEnterRequest extends FormRequest
         return [
             'room_name' => ['required', 'string', 'max:255'],
             'password' => ['nullable', 'string', 'min:4', 'max:8'],
+            // 房號還沒人開時才看:帶 true 才開房(決策 7vsz-4f)
+            'create' => ['sometimes', 'boolean'],
+            // 成員進有密碼的房時的 passkey 回應(navigator.credentials.get 的結果)
+            'credential' => ['sometimes', 'array'],
         ];
     }
 }

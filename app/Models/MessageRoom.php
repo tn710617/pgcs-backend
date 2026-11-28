@@ -7,11 +7,14 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Prunable;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MessageRoom extends Model
 {
     use HasFactory, HasUlids, Prunable;
+
+    protected $hidden = ['password'];
 
     protected $fillable = [
         'room_name',
@@ -31,9 +34,20 @@ class MessageRoom extends Model
         return $this->hasMany(Message::class);
     }
 
+    /** 有密碼的房的成員名單(決策 7vsz-4a);沒密碼的房不記 */
+    public function members(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'message_room_members');
+    }
+
+    public function hasPassword(): bool
+    {
+        return $this->password !== null;
+    }
+
     /**
      * 30 天內沒有任何新內容的房間(決策 2vsz-2b);還沒有內容的房間從開房那一刻算。
-     * 刪的是整列,密碼在這一列上,一起刪;同名再開由 firstOrCreate 建一間全新的。
+     * 刪的是整列,密碼在這一列上,一起刪;成員名單靠外鍵 cascade 一起刪(7vsz-4c);同名再開是一間全新、沒有成員的房。
      */
     public function prunable(): Builder
     {

@@ -89,11 +89,20 @@ class PasskeyService
         ];
     }
 
-    /** navigator.credentials.get() 的選項(不指定帳號,讓裝置自己列出 passkey) */
-    public function requestOptions(): object
+    /**
+     * navigator.credentials.get() 的選項。不給 $credentialIds 就不指定帳號,讓裝置自己列出 passkey(登入);
+     * 給了就只讓裝置拿這幾把出來(已登入的人進有密碼的房)。
+     *
+     * @param  array<int, string>  $credentialIds  base64url
+     */
+    public function requestOptions(array $credentialIds = []): object
     {
         $webAuthn = $this->webAuthn();
-        $args = $webAuthn->getGetArgs([], config('accounts.webauthn.timeout_seconds'), requireUserVerification: 'preferred');
+        $args = $webAuthn->getGetArgs(
+            array_map(fn (string $id) => ByteBuffer::fromBase64Url($id)->getBinaryString(), $credentialIds),
+            config('accounts.webauthn.timeout_seconds'),
+            requireUserVerification: 'preferred',
+        );
 
         session()->put(self::GET_KEY, $webAuthn->getChallenge()->getBinaryString());
 
