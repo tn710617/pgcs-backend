@@ -56,6 +56,7 @@ Route::middleware(['auth', TouchLastSeen::class])->group(function () {
     Route::delete('push-subscriptions', [PushSubscriptionController::class, 'destroy'])->name('push-subscriptions.destroy');
 
     Route::post('room-views', [RoomViewController::class, 'store'])->name('room-views.store');
+    Route::post('room-views/leave', [RoomViewController::class, 'leave'])->name('room-views.leave');
 
     Route::middleware(EnsureOwner::class)->prefix('admin')->name('admin.')->group(function () {
         Route::get('invitees', [InviteeAdminController::class, 'index'])->name('invitees.index');
