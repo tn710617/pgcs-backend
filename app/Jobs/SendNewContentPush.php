@@ -13,7 +13,7 @@ use Illuminate\Queue\InteractsWithQueue;
 /**
  * 房間裡有新內容時,推送給目前停在那間房、發送者以外每個帳號的每一台裝置(決策 6vsz-2b)。
  * 這個工作只拿得到房間與發送者的編號、拿不到那一則內容,所以推送只帶房間編號(6vsz-2d)。
- * 帳號有任何一台一分鐘內回報過正看著這間房,整個帳號都不推;這一則之後也不補送(9vsz-4a、4b)。
+ * 帳號有任何一台正看著這間房(一分鐘內回報過、且還沒說離開),整個帳號都不推;這一則之後也不補送(9vsz-4a、4b、11vsz-2c)。
  */
 class SendNewContentPush implements ShouldQueue
 {

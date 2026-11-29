@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Events\RoomViewed;
 use App\Models\MessageRoom;
 use App\Models\PushSubscription;
+use App\Models\RoomView;
 use App\Models\User;
 use App\Push\PushGateway;
 use Illuminate\Broadcasting\BroadcastManager;
@@ -15,7 +16,8 @@ use Tests\Support\FakePushGateway;
 use Tests\TestCase;
 
 /**
- * 「正看著這間房」的回報:同帳號一台在看,整個帳號都不推;其他台得知「這間房已看過」(票 12vsz,決策 9vsz-4、9vsz-5b)。
+ * 「正看著這間房」的回報:同帳號一台在看,整個帳號都不推;其他台得知「這間房已看過」(決策 9vsz-4、9vsz-5b)。
+ * 每一台各記一筆,一台回報離開只清掉自己那一筆,立刻恢復推送(決策 11vsz-2c、2d、2e)。
  */
 class RoomViewingTest extends TestCase
 {
@@ -52,6 +54,14 @@ class RoomViewingTest extends TestCase
     private function reportViewing(User $user, ?string $roomId = null, string $viewer = 'tab-1'): \Illuminate\Testing\TestResponse
     {
         return $this->actingAs($user)->postJson(route('room-views.store'), [
+            'room_id' => $roomId ?? $this->room->id,
+            'viewer' => $viewer,
+        ]);
+    }
+
+    private function reportLeaving(User $user, ?string $roomId = null, string $viewer = 'tab-1'): \Illuminate\Testing\TestResponse
+    {
+        return $this->actingAs($user)->postJson(route('room-views.leave'), [
             'room_id' => $roomId ?? $this->room->id,
             'viewer' => $viewer,
         ]);
@@ -158,6 +168,89 @@ class RoomViewingTest extends TestCase
 
         // 只送離開之後那一則:兩台各一次
         $this->assertCount(2, $this->gateway->sent);
+    }
+
+    // ── 離開了(11vsz-2c、2d、2e)─────────────────────────────
+
+    public function test_a_logged_in_account_reports_that_it_left(): void
+    {
+        $this->reportViewing($this->mate)->assertNoContent();
+
+        $this->reportLeaving($this->mate)->assertNoContent();
+    }
+
+    public function test_guests_cannot_report_leaving(): void
+    {
+        $this->useDatabaseSessions();
+        $this->browserJson('POST', '/api/room-views/leave', ['room_id' => $this->room->id, 'viewer' => 'tab-1'])
+            ->assertUnauthorized();
+    }
+
+    public function test_when_the_only_viewing_device_leaves_the_next_content_is_pushed_right_away(): void
+    {
+        $this->reportViewing($this->mate, viewer: 'laptop')->assertNoContent();
+        $this->reportLeaving($this->mate, viewer: 'laptop')->assertNoContent();
+
+        $this->senderPosts();
+
+        $this->assertCount(2, $this->gateway->sent);
+    }
+
+    public function test_when_one_of_two_viewing_devices_leaves_the_account_stays_silenced(): void
+    {
+        $this->reportViewing($this->mate, viewer: 'laptop')->assertNoContent();
+        $this->reportViewing($this->mate, viewer: 'phone')->assertNoContent();
+
+        $this->reportLeaving($this->mate, viewer: 'laptop')->assertNoContent();
+        $this->senderPosts();
+
+        $this->assertSame([], $this->gateway->sent);
+    }
+
+    public function test_a_device_that_never_says_it_left_still_counts_as_gone_a_minute_after_its_last_report(): void
+    {
+        $this->reportViewing($this->mate, viewer: 'laptop')->assertNoContent();
+        $this->reportViewing($this->mate, viewer: 'phone')->assertNoContent();
+        $this->reportLeaving($this->mate, viewer: 'laptop')->assertNoContent();
+
+        $this->travel(61)->seconds();
+        $this->senderPosts();
+
+        $this->assertCount(2, $this->gateway->sent);
+    }
+
+    /** 這一台離開時帳號已在別台換了房:清的是它自己在舊房間那一筆,照收(11vsz-2e) */
+    public function test_leaving_a_room_the_account_has_since_moved_away_from_is_accepted(): void
+    {
+        $this->reportViewing($this->mate, viewer: 'laptop')->assertNoContent();
+        $this->mate->update(['current_room_id' => MessageRoom::factory()->create()->id]);
+
+        $this->reportLeaving($this->mate, viewer: 'laptop')->assertNoContent();
+    }
+
+    public function test_leaving_one_room_does_not_clear_the_same_tab_viewing_another_room(): void
+    {
+        $previous = MessageRoom::factory()->create();
+        $this->mate->update(['current_room_id' => $previous->id]);
+        $this->reportViewing($this->mate, $previous->id, 'laptop')->assertNoContent();
+        $this->mate->update(['current_room_id' => $this->room->id]);
+        $this->reportViewing($this->mate, viewer: 'laptop')->assertNoContent();
+
+        $this->reportLeaving($this->mate, $previous->id, 'laptop')->assertNoContent();
+        $this->senderPosts();
+
+        $this->assertSame([], $this->gateway->sent);
+    }
+
+    /** 沒說離開就消失的分頁(關掉、當機)不會一直留著:同帳號下一次回報時清掉過期的那幾筆(11vsz-2d) */
+    public function test_stale_entries_of_tabs_that_never_said_they_left_are_cleaned_up(): void
+    {
+        $this->reportViewing($this->mate, viewer: 'closed-tab')->assertNoContent();
+        $this->travel(61)->seconds();
+
+        $this->reportViewing($this->mate, viewer: 'new-tab')->assertNoContent();
+
+        $this->assertSame(['new-tab'], RoomView::where('user_id', $this->mate->id)->pluck('viewer')->all());
     }
 
     // ── 其他台得知「這間房已看過」(9vsz-5b)────────────────────
