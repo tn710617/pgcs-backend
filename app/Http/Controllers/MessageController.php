@@ -7,6 +7,7 @@ use App\Events\MessageDeleted;
 use App\Http\Requests\MessageCreateRequest;
 use App\Http\Resources\MessageCollection;
 use App\Jobs\SendNewContentPush;
+use App\Models\JoinedRoom;
 use App\Models\Message;
 use App\Models\MessageRoom;
 use Illuminate\Http\Request;
@@ -14,36 +15,41 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Mime\MimeTypes;
+use Throwable;
 
+/**
+ * 各房的內容。每一個動作都照指明的房間(刪除與下載照那一則所在的房),由 JoinedRoom 確認這個帳號已加入;
+ * 沒加入、已離開、已刪除一律丟 RoomNotJoined,不改送別間(決策 13vsz-2b、3a、3b)。
+ */
 class MessageController extends Controller
 {
     public function destroy(Message $message)
     {
         $user = Auth::user();
+        JoinedRoom::mustInclude($user->id, $message->message_room_id);
 
         if ($message->user()->isNot($user)) {
             abort(403);
         }
 
-        $messageRoom = $message->messageRoom;
-
         $message->delete();
 
-        broadcast(new MessageDeleted($messageRoom->getKey()))->toOthers();
+        broadcast(new MessageDeleted($message->message_room_id))->toOthers();
 
         return response()->noContent();
     }
 
-    public function store(MessageCreateRequest $request)
+    public function store(MessageCreateRequest $request, string $room)
     {
         $user = Auth::user();
 
-        abort_if(is_null($user->current_room_id), 403);
+        JoinedRoom::mustInclude($user->id, $room);
 
         $attributes = [
-            'message_room_id' => $user->current_room_id,
+            'message_room_id' => $room,
             'user_id' => $user->id,
         ];
 
@@ -60,7 +66,7 @@ class MessageController extends Controller
             }
 
             $attributes += [
-                'file_path' => Storage::disk(config('uploads.disk'))->putFile($user->current_room_id, $file),
+                'file_path' => Storage::disk(config('uploads.disk'))->putFile($room, $file),
                 'file_name' => $file->getClientOriginalName(),
                 'file_size' => $file->getSize(),
                 'file_mime' => $this->mimeOf($file),
@@ -69,8 +75,21 @@ class MessageController extends Controller
             $attributes['message_content'] = $request->input('message_content');
         }
 
-        $message = Message::create($attributes);
-        MessageRoom::whereKey($user->current_room_id)->update(['last_message_at' => $message->created_at]);
+        try {
+            $message = DB::transaction(function () use ($user, $room, $attributes) {
+                JoinedRoom::mustIncludeUntilCommit($user->id, $room);
+                $message = Message::create($attributes);
+                MessageRoom::whereKey($room)->update(['last_message_at' => $message->created_at]);
+
+                return $message;
+            });
+        } catch (Throwable $e) {
+            // 沒有寫成一則內容,檔案就不能留在磁碟上:沒有紀錄指著它,到期清除找不到
+            if (isset($attributes['file_path'])) {
+                Storage::disk(config('uploads.disk'))->delete($attributes['file_path']);
+            }
+            throw $e;
+        }
 
         // 即時頻道只負責讓開著的頁面重抓列表;通知只走網頁推送(決策 6vsz-2h)
         broadcast(new MessageCreated($message))->toOthers();
@@ -79,19 +98,17 @@ class MessageController extends Controller
         return response()->json('', 201);
     }
 
-    public function index(Request $request)
+    public function index(Request $request, string $room)
     {
-        $user = Auth::user();
-
-        abort_if(is_null($user->currentMessageRoom), 403);
+        JoinedRoom::mustInclude(Auth::id(), $room);
 
         if ($request->has('since')) {
-            return $this->indexSince($request, $user->current_room_id);
+            return $this->indexSince($request, $room);
         }
 
         // 一頁 20 則,由新往舊取;同一秒內的照 ULID(含毫秒時間)排。
         // 游標(`before`)記的是那一頁最舊一則的建立時間與 id,不回頭查那一則,所以它被刪了照樣能往前取。
-        $page = Message::whereMessageRoomId($user->current_room_id)
+        $page = Message::whereMessageRoomId($room)
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->cursorPaginate(20, ['*'], 'before');
@@ -149,12 +166,12 @@ class MessageController extends Controller
 
     /**
      * 用一般連結取檔(<a download>、<img src>、網址列),登入檢查是路由群組的 session cookie(03vsz);
-     * 另外只給目前在那間房的人,與列表的規則相同。
+     * 另外只給已加入那一則所在房間的人,與列表的規則相同(13vsz-2b)。
      */
     public function file(Message $message)
     {
+        JoinedRoom::mustInclude(Auth::id(), $message->message_room_id);
         abort_unless($message->isFile(), 404);
-        abort_unless(Auth::user()->current_room_id === $message->message_room_id, 403);
 
         $disk = Storage::disk(config('uploads.disk'));
         abort_unless($disk->exists($message->file_path), 404);

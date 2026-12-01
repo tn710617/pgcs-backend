@@ -27,12 +27,12 @@ class FileDownloadTest extends TestCase
         $this->useDatabaseSessions();
 
         $this->actAsOwnerInBrowser();
-        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '書房', 'create' => true])->assertNoContent();
+        $roomId = $this->browserJson('POST', '/api/joined-rooms', ['room_name' => '書房', 'create' => true])->assertOk()->json('data.id');
 
         $owner = User::sole();
-        $path = Storage::disk('uploads')->putFileAs($owner->current_room_id, UploadedFile::fake()->createWithContent('x', 'hello'), 'stored-name');
+        $path = Storage::disk('uploads')->putFileAs($roomId, UploadedFile::fake()->createWithContent('x', 'hello'), 'stored-name');
         $this->message = Message::create([
-            'message_room_id' => $owner->current_room_id,
+            'message_room_id' => $roomId,
             'user_id' => $owner->id,
             'file_path' => $path,
             'file_name' => '會議 紀錄.txt',
@@ -56,11 +56,14 @@ class FileDownloadTest extends TestCase
         $this->browserOpen("/api/messages/{$this->message->id}/file", withCookies: false)->assertUnauthorized();
     }
 
-    public function test_someone_logged_in_but_not_in_that_room_gets_403(): void
+    public function test_having_also_joined_another_room_does_not_stop_the_download_but_leaving_this_one_does(): void
     {
-        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '別間', 'create' => true])->assertNoContent();
+        $this->browserJson('POST', '/api/joined-rooms', ['room_name' => '別間', 'create' => true])->assertOk();
+        $this->browserOpen("/api/messages/{$this->message->id}/file")->assertOk();
 
-        $this->browserOpen("/api/messages/{$this->message->id}/file")->assertForbidden();
+        $this->browserJson('DELETE', "/api/joined-rooms/{$this->message->message_room_id}")->assertNoContent();
+
+        $this->browserOpen("/api/messages/{$this->message->id}/file")->assertNotFound();
     }
 
     public function test_a_text_message_has_no_file_to_fetch(): void

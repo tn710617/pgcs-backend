@@ -54,7 +54,7 @@ class WebPushGatewayTest extends TestCase
             $this->device('https://fcm.googleapis.com/fcm/send/alive'),
             $this->device('https://fcm.googleapis.com/fcm/send/unsubscribed'),
             $this->device('https://fcm.googleapis.com/fcm/send/expired'),
-        ], '{"room_id":"01ROOM"}');
+        ], fn () => '{"room_id":"01ROOM"}');
 
         $this->assertEqualsCanonicalizing([
             'https://fcm.googleapis.com/fcm/send/unsubscribed',
@@ -73,7 +73,7 @@ class WebPushGatewayTest extends TestCase
         $requests = [];
         $gateway = $this->gateway([], $requests, withKeys: false);
 
-        $this->assertSame([], $gateway->send([$this->device('https://fcm.googleapis.com/fcm/send/a')], '{}'));
+        $this->assertSame([], $gateway->send([$this->device('https://fcm.googleapis.com/fcm/send/a')], fn () => '{}'));
         $this->assertSame([], $requests);
     }
 

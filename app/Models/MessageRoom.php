@@ -40,6 +40,12 @@ class MessageRoom extends Model
         return $this->belongsToMany(User::class, 'message_room_members');
     }
 
+    /** 已加入、還沒離開的帳號;人數就是它的筆數(決策 13vsz-2j) */
+    public function joinedUsers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'joined_rooms');
+    }
+
     public function hasPassword(): bool
     {
         return $this->password !== null;
@@ -47,7 +53,7 @@ class MessageRoom extends Model
 
     /**
      * 30 天內沒有任何新內容的房間(決策 2vsz-2b);還沒有內容的房間從開房那一刻算。
-     * 刪的是整列,密碼在這一列上,一起刪;成員名單靠外鍵 cascade 一起刪(7vsz-4c);同名再開是一間全新、沒有成員的房。
+     * 刪的是整列,密碼在這一列上,一起刪;成員名單與每個人的已加入紀錄靠外鍵 cascade 一起刪(7vsz-4c、13vsz-3b);同名再開是一間全新、沒有成員的房。
      */
     public function prunable(): Builder
     {
@@ -61,6 +67,9 @@ class MessageRoom extends Model
 
     protected function pruning(): void
     {
+        // 先讓每個人離開:等正在寫入的內容寫完,之後到的一律拒收(13vsz-3b),下面才刪得乾淨
+        JoinedRoom::query()->where('message_room_id', $this->getKey())->delete();
+
         // 一則一則刪,實體檔跟著刪(Message 的 deleted 事件)
         $this->messages()->each(fn (Message $message) => $message->delete());
 

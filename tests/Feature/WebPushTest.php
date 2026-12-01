@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\JoinedRoom;
 use App\Models\MessageRoom;
 use App\Models\PushSubscription;
 use App\Models\User;
 use App\Push\PushGateway;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\AccountHelpers;
 use Tests\Support\FakeAuthenticator;
@@ -166,19 +168,19 @@ class WebPushTest extends TestCase
             ->assertExactJson(['data' => ['public_key' => 'the-public-key']]);
     }
 
-    // ── 送給誰、送什麼(6vsz-2b、2d)─────────────────────────
+    // ── 送給誰、送什麼(13vsz-2a、5a、7b)─────────────────────────
 
-    /** @return array{sender: User, mate: User} */
-    private function roomWithPeople(): array
+    /** @return array{sender: User, mate: User, room: MessageRoom} */
+    private function roomWithPeople(?string $password = null): array
     {
-        $room = MessageRoom::factory()->create();
+        $room = MessageRoom::factory()->create(['password' => $password ? Hash::make($password) : null]);
         $elsewhere = MessageRoom::factory()->create();
 
-        $sender = User::factory()->create(['current_room_id' => $room->id]);
-        $mate = User::factory()->create(['current_room_id' => $room->id]);
-        $quietMate = User::factory()->create(['current_room_id' => $room->id]);
-        $away = User::factory()->create(['current_room_id' => $elsewhere->id]);
-        $roomless = User::factory()->create(['current_room_id' => null]);
+        $sender = User::factory()->joined($room)->create();
+        $mate = User::factory()->joined($room)->create();
+        $quietMate = User::factory()->joined($room)->create();
+        $away = User::factory()->joined($elsewhere)->create();
+        $roomless = User::factory()->create();
 
         $this->giveDevice($sender, 'sender-laptop');
         $this->giveDevice($sender, 'sender-phone');
@@ -188,14 +190,14 @@ class WebPushTest extends TestCase
         $this->giveDevice($roomless, 'roomless-phone');
         // $quietMate 在同一間房,但沒有一台開過通知
 
-        return ['sender' => $sender, 'mate' => $mate];
+        return ['sender' => $sender, 'mate' => $mate, 'room' => $room];
     }
 
     public function test_new_text_is_pushed_to_every_device_of_every_other_account_in_the_room_and_nowhere_else(): void
     {
-        ['sender' => $sender] = $this->roomWithPeople();
+        ['sender' => $sender, 'room' => $room] = $this->roomWithPeople();
 
-        $this->actingAs($sender)->postJson(route('messages.store'), ['message_content' => '秘密的內容'])->assertCreated();
+        $this->actingAs($sender)->postJson(route('rooms.messages.store', $room), ['message_content' => '秘密的內容'])->assertCreated();
 
         $this->assertEqualsCanonicalizing(
             [$this->subscription('mate-laptop')['endpoint'], $this->subscription('mate-phone')['endpoint']],
@@ -205,10 +207,10 @@ class WebPushTest extends TestCase
 
     public function test_a_new_file_is_pushed_the_same_way(): void
     {
-        ['sender' => $sender] = $this->roomWithPeople();
+        ['sender' => $sender, 'room' => $room] = $this->roomWithPeople();
 
         $this->actingAs($sender)
-            ->post(route('messages.store'), ['file' => UploadedFile::fake()->create('機密報告.pdf', 1)], ['Accept' => 'application/json'])
+            ->post(route('rooms.messages.store', $room), ['file' => UploadedFile::fake()->create('機密報告.pdf', 1)], ['Accept' => 'application/json'])
             ->assertCreated();
 
         $this->assertEqualsCanonicalizing(
@@ -217,21 +219,86 @@ class WebPushTest extends TestCase
         );
     }
 
-    public function test_the_push_carries_only_the_room_not_the_text_or_the_file_name(): void
+    /** 沒離開就收得到,不論最近進的是哪一間、現在看哪一間;離開了就不推(決策 13vsz-2a) */
+    public function test_an_account_in_several_rooms_is_pushed_for_each_until_it_leaves_that_one(): void
     {
-        ['sender' => $sender] = $this->roomWithPeople();
-
-        $this->actingAs($sender)->postJson(route('messages.store'), ['message_content' => '秘密的內容'])->assertCreated();
-        $this->actingAs($sender)
-            ->post(route('messages.store'), ['file' => UploadedFile::fake()->create('機密報告.pdf', 1)], ['Accept' => 'application/json'])
-            ->assertCreated();
-
-        $this->assertNotEmpty($this->gateway->sent);
-        foreach ($this->gateway->sent as $push) {
-            $this->assertSame(['room_id' => $sender->current_room_id], json_decode($push['payload'], true));
-            $this->assertStringNotContainsString('秘密', $push['payload']);
-            $this->assertStringNotContainsString('機密報告', $push['payload']);
+        ['sender' => $sender, 'mate' => $mate, 'room' => $room] = $this->roomWithPeople();
+        $other = MessageRoom::factory()->create();
+        foreach ([$sender, $mate] as $user) {
+            $this->actingAs($user)->postJson(route('joined-rooms.store'), ['room_name' => $other->room_name])->assertOk();
         }
+        $postIn = function (MessageRoom $where) use ($sender): int {
+            $this->gateway->sent = [];
+            $this->actingAs($sender)->postJson(route('rooms.messages.store', $where), ['message_content' => 'hi'])->assertCreated();
+
+            return count($this->gateway->sent);
+        };
+        $this->assertSame(2, $postIn($room), '比較早加入的那間,對方兩台都收到');
+        $this->assertSame(2, $postIn($other));
+
+        $this->actingAs($mate)->deleteJson(route('joined-rooms.destroy', $room))->assertNoContent();
+
+        $this->assertSame(0, $postIn($room));
+        $this->assertSame(2, $postIn($other));
+    }
+
+    private function postTextAndFile(User $sender, MessageRoom $room): void
+    {
+        $this->actingAs($sender)->postJson(route('rooms.messages.store', $room), ['message_content' => '秘密的內容'])->assertCreated();
+        $this->actingAs($sender)
+            ->post(route('rooms.messages.store', $room), ['file' => UploadedFile::fake()->create('機密報告.pdf', 1)], ['Accept' => 'application/json'])
+            ->assertCreated();
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function payloads(): array
+    {
+        return array_map(fn (array $push) => json_decode($push['payload'], true), $this->gateway->sent);
+    }
+
+    public function test_a_push_for_a_room_without_a_password_names_the_room_but_never_the_content(): void
+    {
+        ['sender' => $sender, 'room' => $room] = $this->roomWithPeople();
+
+        $this->postTextAndFile($sender, $room);
+
+        $push = fn (int $unread) => [
+            'room_id' => $room->id, 'has_password' => false, 'room_name' => $room->room_name, 'unread_total' => $unread,
+        ];
+        // 對方兩台各一次,一則文字、一個檔案
+        $this->assertSame([$push(1), $push(1), $push(2), $push(2)], $this->payloads());
+    }
+
+    public function test_a_push_for_a_room_with_a_password_does_not_name_it(): void
+    {
+        ['sender' => $sender, 'room' => $room] = $this->roomWithPeople('abcd');
+
+        $this->postTextAndFile($sender, $room);
+
+        $push = fn (int $unread) => ['room_id' => $room->id, 'has_password' => true, 'unread_total' => $unread];
+        $this->assertSame([$push(1), $push(1), $push(2), $push(2)], $this->payloads());
+    }
+
+    /** 每個收件帳號拿到的是自己所有已加入房間的總數(決策 13vsz-7b) */
+    public function test_each_recipient_gets_its_own_total_over_all_its_joined_rooms(): void
+    {
+        ['sender' => $sender, 'mate' => $mate, 'room' => $room] = $this->roomWithPeople();
+        $other = MessageRoom::factory()->create();
+        JoinedRoom::join($sender->id, $other->id);
+        JoinedRoom::join($mate->id, $other->id);
+        $late = User::factory()->joined($room)->create();
+        $this->giveDevice($late, 'late-phone');
+        $this->actingAs($sender)->postJson(route('rooms.messages.store', $other), ['message_content' => '另一間的'])->assertCreated();
+        $this->gateway->sent = [];
+
+        $this->actingAs($sender)->postJson(route('rooms.messages.store', $room), ['message_content' => 'hi'])->assertCreated();
+
+        $totals = array_combine($this->gateway->endpoints(), array_column($this->payloads(), 'unread_total'));
+        $this->assertEquals([
+            $this->subscription('mate-laptop')['endpoint'] => 2,
+            $this->subscription('mate-phone')['endpoint'] => 2,
+            $this->subscription('late-phone')['endpoint'] => 1,
+        ], $totals);
     }
 
     // ── 停收(6vsz-2k)────────────────────────────────
@@ -291,10 +358,10 @@ class WebPushTest extends TestCase
 
     public function test_a_device_the_push_service_reports_gone_is_deleted_and_the_others_stay(): void
     {
-        ['sender' => $sender, 'mate' => $mate] = $this->roomWithPeople();
+        ['sender' => $sender, 'mate' => $mate, 'room' => $room] = $this->roomWithPeople();
         $this->gateway->gone = [$this->subscription('mate-phone')['endpoint']];
 
-        $this->actingAs($sender)->postJson(route('messages.store'), ['message_content' => 'hi'])->assertCreated();
+        $this->actingAs($sender)->postJson(route('rooms.messages.store', $room), ['message_content' => 'hi'])->assertCreated();
 
         $this->assertSame(
             [$this->subscription('mate-laptop')['endpoint']],

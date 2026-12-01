@@ -98,7 +98,7 @@ class AdminTest extends TestCase
         $this->jar = $this->inviteeJar;
         $this->self()->assertUnauthorized();
         $this->browserJson('GET', '/api/passkeys')->assertUnauthorized();
-        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => 'x'])->assertUnauthorized();
+        $this->browserJson('POST', '/api/joined-rooms', ['room_name' => 'x'])->assertUnauthorized();
 
         // passkey 登入不了
         $this->newBrowser();
@@ -109,18 +109,23 @@ class AdminTest extends TestCase
         $this->assertModelExists($message);
     }
 
-    public function test_removing_an_invitee_lowers_the_head_count_of_the_room_they_were_in(): void
+    public function test_removing_an_invitee_lowers_the_head_count_of_every_room_they_had_joined(): void
     {
+        $counts = fn () => $this->browserJson('GET', '/api/joined-rooms')->assertOk()->collect('data')
+            ->pluck('user_count', 'room_name')->all();
         $this->jar = $this->inviteeJar;
-        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '大廳', 'create' => true])->assertSuccessful();
-        $room = MessageRoom::where('room_name', '大廳')->firstOrFail();
+        foreach (['大廳', '書房'] as $name) {
+            $this->browserJson('POST', '/api/joined-rooms', ['room_name' => $name, 'create' => true])->assertOk();
+        }
         $this->jar = $this->ownerJar;
-        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => '大廳'])->assertSuccessful();
-        $this->assertSame(2, $room->fresh()->user_count);
+        foreach (['大廳', '書房', '自己的'] as $name) {
+            $this->browserJson('POST', '/api/joined-rooms', ['room_name' => $name, 'create' => true])->assertOk();
+        }
+        $this->assertSame(['大廳' => 2, '書房' => 2, '自己的' => 1], $counts());
 
         $this->browserJson('DELETE', "/api/admin/invitees/{$this->invitee->id}")->assertNoContent();
 
-        $this->assertSame(1, $room->fresh()->user_count);
+        $this->assertSame(['大廳' => 1, '書房' => 1, '自己的' => 1], $counts());
     }
 
     public function test_owner_cannot_remove_themself_through_the_invitee_endpoint(): void

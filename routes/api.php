@@ -7,8 +7,8 @@ use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\OwnerLoginController;
 use App\Http\Controllers\Auth\PasskeyLoginController;
 use App\Http\Controllers\DeviceLinkController;
+use App\Http\Controllers\JoinedRoomController;
 use App\Http\Controllers\MessageController;
-use App\Http\Controllers\MessageRoomController;
 use App\Http\Controllers\PasskeyController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\RoomViewController;
@@ -43,12 +43,19 @@ Route::middleware(['auth', TouchLastSeen::class])->group(function () {
     Route::post('device-links', [DeviceLinkController::class, 'store'])->name('device-links.store');
     Route::delete('device-links/{link}', [DeviceLinkController::class, 'destroy'])->name('device-links.destroy');
 
-    Route::post('message-rooms/create-or-enter',
-        [MessageRoomController::class, 'createOrEnter'])->name('message-rooms.create-or-enter');
-    Route::post('message-rooms/passkey-options',
-        [MessageRoomController::class, 'passkeyOptions'])->name('message-rooms.passkey-options');
-    Route::post('message-rooms/leave', [MessageRoomController::class, 'leave'])->name('message-rooms.leave');
-    Route::apiResource('messages', MessageController::class)->only(['store', 'index', 'destroy']);
+    // 已加入的房間與各房的收發(決策 13vsz)。路徑刻意與舊版不同(舊版是 message-rooms/create-or-enter、
+    // message-rooms/leave、messages):舊畫面打舊路徑得到 404、動不到新資料(13vsz-8b),
+    // 新畫面遇到退回的舊版後端也是 404,不會被舊版送進它記的那一間。
+    Route::get('joined-rooms', [JoinedRoomController::class, 'index'])->name('joined-rooms.index');
+    Route::post('joined-rooms', [JoinedRoomController::class, 'store'])->name('joined-rooms.store');
+    Route::post('joined-rooms/passkey-options',
+        [JoinedRoomController::class, 'passkeyOptions'])->name('joined-rooms.passkey-options');
+    Route::post('joined-rooms/{room}/unlock', [JoinedRoomController::class, 'unlock'])->name('joined-rooms.unlock');
+    Route::delete('joined-rooms/{room}', [JoinedRoomController::class, 'destroy'])->name('joined-rooms.destroy');
+
+    Route::get('rooms/{room}/messages', [MessageController::class, 'index'])->name('rooms.messages.index');
+    Route::post('rooms/{room}/messages', [MessageController::class, 'store'])->name('rooms.messages.store');
+    Route::delete('messages/{message}', [MessageController::class, 'destroy'])->name('messages.destroy');
     Route::get('messages/{message}/file', [MessageController::class, 'file'])->name('messages.file');
 
     Route::get('push-subscriptions/key', [PushSubscriptionController::class, 'key'])->name('push-subscriptions.key');

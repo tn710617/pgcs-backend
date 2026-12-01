@@ -113,3 +113,74 @@ docker compose -f deployment/docker/docker-compose.yml ps
    - 解密出來、已經沒人讀的 compose 設定:`/var/www/html/PGCS-backend/.env.production-docker-compose`
    - 舊做法在主機上組出來的映像(`docker image ls` 看):`pgcs-backend-app:latest`、`pgcs-backend-reverb:latest`、`pgcs-backend-queue:latest`、`pgcs-backend-nginx:latest`,以及只為解密拉下來的 `php:8.3-cli-alpine`(主機上別的專案沒在用才刪)
    - 刪之前確認程式目錄的 `storage/app/` 底下沒有要留的上傳檔(上傳功能在這次切換之前沒上線的話,那裡是空的)
+
+## 6. 多房版本的上線與退版(票 16vsz,決策 13vsz-8)
+
+這一版把「一個帳號一間目前的房」(`users.current_room_id`)換成「已加入的房間」(`joined_rooms`)。
+前後端的收發路徑都換了,兩邊版本不同時送出會失敗(404),不會送進別間。
+
+### 上線前後請通知大家
+
+> 網站等一下要更新。**更新前**請先把打到一半、還沒送出的文字複製起來,並等檔案傳完。
+> **更新後**請重新整理網頁(加到主畫面的也要關掉再打開),再貼回文字、重新選檔案。
+> 沒重新整理的畫面會一直「發送失敗」/「上傳失敗」,內容不會送到任何一間房。
+
+### 上線
+
+1. 通知大家(上面那一段的前半)。
+2. 先備份資料庫。
+3. **先後端**(第 1 節的 `deployment/deploy.sh`),看到 `Deployment completed successfully` 後**馬上部署前端**。
+   主機 hook 先換上新容器、才跑 `migrate --force`(第 2 節的 3、7),兩步之間新版的房間功能會暫時出錯。
+4. 照下面〈核對〉查一次,再通知大家重新整理。
+
+**轉移後到切到新版前,有人換房或離開怎麼辦**:照上面的順序,轉移時舊容器已經換掉,而新版沒有舊的換房與離開路徑,
+所以沒有這一段。只有**提早手動跑過轉移**(舊版還在收請求時就跑了 migrate)才會有:那之後換房或離開的人,轉到的是舊的那間。
+這時在部署新版**之前**清掉、讓部署時的 `migrate --force` 重新轉一次(此時還沒有人用新版,沒有東西會弄丟):
+
+```sql
+DELETE FROM joined_rooms;
+DELETE FROM migrations WHERE migration = '2026_12_01_000002_join_current_rooms';
+```
+
+新版開始用之後**不要**再清 `joined_rooms`:裡面已經有大家新加入的房間。
+
+### 核對
+
+有沒有漏轉(要是 0 列)。離開或刪房時會一起清掉 `current_room_id`,所以上線之後任何時候查都成立:
+
+```sql
+SELECT u.id, u.display_name, u.current_room_id
+FROM users u
+JOIN message_rooms r ON r.id = u.current_room_id
+LEFT JOIN joined_rooms j ON j.user_id = u.id AND j.message_room_id = u.current_room_id
+WHERE j.id IS NULL;
+```
+
+查到了列,就在新版上補轉這幾個人(`php artisan tinker`,已加入的會跳過):
+
+```php
+App\Models\JoinedRoom::join('<帳號編號>', '<房間編號>');
+```
+
+### 退回舊版
+
+沒有自動退版(第 3 節),照樣是 revert 後重新部署,但**部署舊版之前**先把每個帳號的房間寫回舊欄位:
+已加入的房裡最近有新內容的那一間,一間都沒有就是不在任何房;再照它重算人數。
+
+```sql
+UPDATE users u SET u.current_room_id = (
+  SELECT j.message_room_id FROM joined_rooms j
+  JOIN message_rooms r ON r.id = j.message_room_id
+  WHERE j.user_id = u.id
+  ORDER BY COALESCE(r.last_message_at, r.created_at) DESC, j.id
+  LIMIT 1
+);
+UPDATE message_rooms r SET r.user_count = (SELECT COUNT(*) FROM users u WHERE u.current_room_id = r.id);
+```
+
+然後前後端都 revert、先後端再前端,並請大家重新整理。
+
+- **會失去**:每個帳號只留一間,其餘已加入的房要自己重新輸入房號(有密碼的仍可用 passkey),在那之前收不到它們的通知;
+  各房的未讀數沒有了。訊息、檔案、房間密碼與成員名單都還在。
+- revert 不會刪 `joined_rooms`:表留在資料庫裡、舊版不看它。**之後要再上新版**,部署前先跑上面〈上線〉那兩句 `DELETE`,
+  讓轉移照當時的房間重做;不清的話,會照退版前的舊紀錄把人放回已經離開的房。

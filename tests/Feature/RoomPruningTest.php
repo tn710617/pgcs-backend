@@ -24,7 +24,7 @@ class RoomPruningTest extends TestCase
 
     private function enter(User $user, string $name, ?string $password = null)
     {
-        return $this->actingAs($user)->postJson(route('message-rooms.create-or-enter'), array_filter([
+        return $this->actingAs($user)->postJson(route('joined-rooms.store'), array_filter([
             'room_name' => $name,
             'password' => $password,
             'create' => true,
@@ -34,19 +34,19 @@ class RoomPruningTest extends TestCase
     public function test_a_room_whose_last_content_is_over_30_days_old_is_deleted_with_its_password_and_the_name_starts_fresh(): void
     {
         $alice = User::factory()->create();
-        $this->enter($alice, '秘密基地', 'abcd')->assertNoContent();
+        $this->enter($alice, '秘密基地', 'abcd')->assertOk();
         $oldRoom = MessageRoom::sole();
-        $this->postJson(route('messages.store'), ['message_content' => 'hi'])->assertCreated();
+        $this->postJson(route('rooms.messages.store', $oldRoom), ['message_content' => 'hi'])->assertCreated();
 
         $this->travel(30)->days();
         $this->travel(1)->minutes();
         $this->artisan('model:prune')->assertSuccessful();
 
         $this->assertNull(MessageRoom::find($oldRoom->id));
-        $this->assertNull($alice->fresh()->current_room_id, '房間刪了,人不再指著它');
+        $this->actingAs($alice)->getJson(route('joined-rooms.index'))->assertJsonCount(0, 'data');
 
         $bob = User::factory()->create();
-        $this->enter($bob, '秘密基地')->assertNoContent();
+        $this->enter($bob, '秘密基地')->assertOk();
         $newRoom = MessageRoom::sole();
         $this->assertNotSame($oldRoom->id, $newRoom->id);
         $this->assertNull($newRoom->password, '舊密碼跟著舊房間一起刪了');
@@ -56,8 +56,8 @@ class RoomPruningTest extends TestCase
     {
         $alice = User::factory()->create();
         $bob = User::factory()->create();
-        $this->enter($alice, '秘密基地', 'abcd')->assertNoContent();
-        $this->enter($bob, '秘密基地', 'abcd')->assertNoContent();
+        $this->enter($alice, '秘密基地', 'abcd')->assertOk();
+        $this->enter($bob, '秘密基地', 'abcd')->assertOk();
         $oldRoom = MessageRoom::sole();
         $this->assertSame(2, $oldRoom->members()->count());
 
@@ -67,21 +67,21 @@ class RoomPruningTest extends TestCase
         $this->assertSame(0, \DB::table('message_room_members')->where('message_room_id', $oldRoom->id)->count(), '名單隨房間一起刪(決策 7vsz-4c)');
 
         // 同名再開:開房的人設了新密碼,其他舊成員不在名單裡,要打新密碼才進得去
-        $this->enter($alice, '秘密基地', 'wxyz')->assertNoContent();
+        $this->enter($alice, '秘密基地', 'wxyz')->assertOk();
         $newRoom = MessageRoom::sole();
         $this->assertNotSame($oldRoom->id, $newRoom->id);
         $this->assertSame([$alice->id], $newRoom->members()->pluck('users.id')->all());
-        $this->actingAs($bob)->postJson(route('message-rooms.create-or-enter'), ['room_name' => '秘密基地'])
+        $this->actingAs($bob)->postJson(route('joined-rooms.store'), ['room_name' => '秘密基地'])
             ->assertForbidden()->assertJsonPath('reason', 'password_required');
     }
 
     public function test_a_room_with_new_content_within_30_days_is_kept(): void
     {
         $alice = User::factory()->create();
-        $this->enter($alice, '常用')->assertNoContent();
+        $this->enter($alice, '常用')->assertOk();
 
         $this->travel(29)->days();
-        $this->postJson(route('messages.store'), ['message_content' => 'still here'])->assertCreated();
+        $this->postJson(route('rooms.messages.store', MessageRoom::sole()), ['message_content' => 'still here'])->assertCreated();
         $this->travel(29)->days();
         $this->artisan('model:prune')->assertSuccessful();
 
@@ -91,7 +91,7 @@ class RoomPruningTest extends TestCase
     public function test_an_empty_room_counts_from_when_it_was_opened(): void
     {
         $alice = User::factory()->create();
-        $this->enter($alice, '空房')->assertNoContent();
+        $this->enter($alice, '空房')->assertOk();
 
         $this->travel(29)->days();
         $this->artisan('model:prune')->assertSuccessful();

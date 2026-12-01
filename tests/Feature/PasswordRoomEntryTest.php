@@ -28,13 +28,13 @@ class PasswordRoomEntryTest extends TestCase
     /** @param array<string, mixed> $extra */
     private function enter(string $room, array $extra = [])
     {
-        return $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => $room] + $extra);
+        return $this->browserJson('POST', '/api/joined-rooms', ['room_name' => $room] + $extra);
     }
 
     /** 這台瀏覽器已登入的帳號,用 passkey 進房:先要選項、裝置簽章、再送進房 */
     private function enterWithPasskey(string $room, FakeAuthenticator $device)
     {
-        $options = $this->browserJson('POST', '/api/message-rooms/passkey-options')->assertOk();
+        $options = $this->browserJson('POST', '/api/joined-rooms/passkey-options')->assertOk();
 
         return $this->enter($room, ['credential' => $device->assert($options->json('publicKey'))]);
     }
@@ -43,7 +43,7 @@ class PasswordRoomEntryTest extends TestCase
     private function passwordRoomAndInvitee(string $room = '密室', string $password = 'abcd'): FakeAuthenticator
     {
         $this->actAsOwnerInBrowser();
-        $this->enter($room, ['create' => true, 'password' => $password])->assertNoContent();
+        $this->enter($room, ['create' => true, 'password' => $password])->assertOk();
         $token = $this->createInvitation();
 
         $this->newBrowser();
@@ -51,6 +51,26 @@ class PasswordRoomEntryTest extends TestCase
         $this->completeLink($token, $device)->assertCreated();
 
         return $device;
+    }
+
+    /** @return list<string> */
+    private function joinedNames(): array
+    {
+        return $this->browserJson('GET', '/api/joined-rooms')->assertOk()->collect('data')->pluck('room_name')->all();
+    }
+
+    private function leave(string $name): void
+    {
+        $id = MessageRoom::where('room_name', $name)->sole()->id;
+        $this->browserJson('DELETE', "/api/joined-rooms/{$id}")->assertNoContent();
+    }
+
+    /** @param array<string, mixed> $proof */
+    private function unlock(string $name, array $proof = [])
+    {
+        $id = MessageRoom::where('room_name', $name)->sole()->id;
+
+        return $this->browserJson('POST', "/api/joined-rooms/{$id}/unlock", $proof);
     }
 
     private function invitee(): User
@@ -64,12 +84,12 @@ class PasswordRoomEntryTest extends TestCase
         $room = MessageRoom::sole();
         $this->assertFalse($room->members()->whereKey($this->invitee()->id)->exists());
 
-        $this->enter('密室', ['password' => 'abcd'])->assertNoContent();
+        $this->enter('密室', ['password' => 'abcd'])->assertOk();
         $this->assertTrue($room->members()->whereKey($this->invitee()->id)->exists(), '打對密碼即入名單');
 
-        $this->browserJson('POST', '/api/message-rooms/leave')->assertNoContent();
-        $this->enterWithPasskey('密室', $device)->assertNoContent();
-        $this->assertSame($room->id, $this->invitee()->fresh()->current_room_id, '不帶密碼、只憑 passkey 進房');
+        $this->leave('密室');
+        $this->enterWithPasskey('密室', $device)->assertOk();
+        $this->assertSame(['密室'], $this->joinedNames(), '不帶密碼、只憑 passkey 進房');
     }
 
     public function test_a_non_member_is_refused_without_a_password_or_with_a_wrong_one(): void
@@ -79,7 +99,7 @@ class PasswordRoomEntryTest extends TestCase
         $this->enter('密室')->assertForbidden()->assertJsonPath('reason', 'password_required');
         $this->enter('密室', ['password' => 'zzzz'])->assertForbidden()->assertJsonPath('reason', 'password_incorrect');
 
-        $this->assertNull($this->invitee()->fresh()->current_room_id);
+        $this->assertSame([], $this->joinedNames());
         $this->assertSame(0, MessageRoom::sole()->members()->whereKey($this->invitee()->id)->count());
     }
 
@@ -88,7 +108,7 @@ class PasswordRoomEntryTest extends TestCase
         $device = $this->passwordRoomAndInvitee();
 
         $this->enterWithPasskey('密室', $device)->assertForbidden()->assertJsonPath('reason', 'password_required');
-        $this->assertNull($this->invitee()->fresh()->current_room_id);
+        $this->assertSame([], $this->joinedNames());
     }
 
     public function test_members_and_non_members_both_get_in_with_the_right_password(): void
@@ -96,31 +116,31 @@ class PasswordRoomEntryTest extends TestCase
         $this->passwordRoomAndInvitee();
 
         // 非成員
-        $this->enter('密室', ['password' => 'abcd'])->assertNoContent();
-        $this->browserJson('POST', '/api/message-rooms/leave')->assertNoContent();
+        $this->enter('密室', ['password' => 'abcd'])->assertOk();
+        $this->leave('密室');
 
         // 已是成員,改打房間密碼當後路(7vsz-4b)
-        $this->enter('密室', ['password' => 'abcd'])->assertNoContent();
-        $this->assertSame(MessageRoom::sole()->id, $this->invitee()->fresh()->current_room_id);
+        $this->enter('密室', ['password' => 'abcd'])->assertOk();
+        $this->assertSame(['密室'], $this->joinedNames());
         $this->assertSame(1, MessageRoom::sole()->members()->whereKey($this->invitee()->id)->count(), '名單裡只記一次');
     }
 
     public function test_a_member_without_password_or_passkey_is_asked_for_the_passkey(): void
     {
         $this->passwordRoomAndInvitee();
-        $this->enter('密室', ['password' => 'abcd'])->assertNoContent();
-        $this->browserJson('POST', '/api/message-rooms/leave')->assertNoContent();
+        $this->enter('密室', ['password' => 'abcd'])->assertOk();
+        $this->leave('密室');
 
         $this->enter('密室')->assertForbidden()->assertJsonPath('reason', 'passkey_required');
         $this->enter('密室', ['password' => 'zzzz'])->assertForbidden()->assertJsonPath('reason', 'password_incorrect');
-        $this->assertNull($this->invitee()->fresh()->current_room_id);
+        $this->assertSame([], $this->joinedNames());
     }
 
     public function test_someone_elses_passkey_does_not_get_a_member_in(): void
     {
         $this->passwordRoomAndInvitee();
-        $this->enter('密室', ['password' => 'abcd'])->assertNoContent();
-        $this->browserJson('POST', '/api/message-rooms/leave')->assertNoContent();
+        $this->enter('密室', ['password' => 'abcd'])->assertOk();
+        $this->leave('密室');
         $inviteeJar = $this->jar;
 
         // 擁有者在另一台綁一把 passkey;拿它的簽章在受邀者這台送:簽章本身是對的,但不是這個帳號的
@@ -130,25 +150,52 @@ class PasswordRoomEntryTest extends TestCase
         $this->addPasskey($ownersDevice)->assertCreated();
 
         $this->jar = $inviteeJar;
-        $options = $this->browserJson('POST', '/api/message-rooms/passkey-options')->assertOk()->json('publicKey');
+        $options = $this->browserJson('POST', '/api/joined-rooms/passkey-options')->assertOk()->json('publicKey');
         $options['allowCredentials'] = [];
         $this->enter('密室', ['credential' => $ownersDevice->assert($options)])
             ->assertForbidden()->assertJsonPath('reason', 'passkey_failed');
-        $this->assertNull($this->invitee()->fresh()->current_room_id);
+        $this->assertSame([], $this->joinedNames());
     }
 
-    public function test_unlocking_while_already_in_the_room_still_checks_the_passkey_or_password(): void
+    /** 輸入已加入的房號等於點那顆按鈕:不再驗、不重複加入、不改順序(決策 13vsz-2f) */
+    public function test_typing_the_name_of_a_joined_room_returns_that_room_without_checking_again(): void
+    {
+        $this->passwordRoomAndInvitee();
+        $this->enter('密室', ['password' => 'abcd'])->assertOk();
+        $this->enter('大廳', ['create' => true])->assertOk();
+
+        foreach (['密室', '大廳'] as $name) {
+            $this->enter($name)->assertOk()
+                ->assertJsonPath('data.id', MessageRoom::where('room_name', $name)->sole()->id)
+                ->assertJsonPath('meta.already_joined', true);
+        }
+
+        $this->assertSame(['密室', '大廳'], $this->joinedNames());
+        $this->enter('密室')->assertJsonPath('data.user_count', 2);
+    }
+
+    public function test_unlocking_a_joined_room_still_checks_the_passkey_or_password(): void
     {
         $device = $this->passwordRoomAndInvitee();
-        $this->enter('密室', ['password' => 'abcd'])->assertNoContent();
+        $this->enter('密室', ['password' => 'abcd'])->assertOk();
 
-        // 人已經在房裡:解鎖就是同一個進房請求再走一次(7vsz-4a),同樣要驗
-        $this->enter('密室')->assertForbidden()->assertJsonPath('reason', 'passkey_required');
-        $this->enter('密室', ['password' => 'zzzz'])->assertForbidden();
-        $this->enterWithPasskey('密室', $device)->assertNoContent();
-        $this->enter('密室', ['password' => 'abcd'])->assertNoContent();
+        $this->unlock('密室')->assertForbidden()->assertJsonPath('reason', 'passkey_required');
+        $this->unlock('密室', ['password' => 'zzzz'])->assertForbidden()->assertJsonPath('reason', 'password_incorrect');
+        $options = $this->browserJson('POST', '/api/joined-rooms/passkey-options')->assertOk();
+        $this->unlock('密室', ['credential' => $device->assert($options->json('publicKey'))])->assertNoContent();
+        $this->unlock('密室', ['password' => 'abcd'])->assertNoContent();
+    }
 
-        $this->assertSame(2, MessageRoom::sole()->fresh()->user_count, '在房裡解鎖不重複算人數');
+    /** 解鎖不是進房:離開了就不能靠它回來,就算密碼是對的 */
+    public function test_a_room_that_was_left_cannot_be_unlocked(): void
+    {
+        $this->passwordRoomAndInvitee();
+        $this->enter('密室', ['password' => 'abcd'])->assertOk();
+        $this->leave('密室');
+
+        $this->unlock('密室', ['password' => 'abcd'])->assertNotFound()->assertJsonPath('reason', 'room_not_joined');
+
+        $this->assertSame([], $this->joinedNames());
     }
 
     public function test_the_four_cases_get_four_different_answers(): void
@@ -164,17 +211,17 @@ class PasswordRoomEntryTest extends TestCase
 
         $this->enter('密室')->assertForbidden()->assertJsonPath('reason', 'password_required');
         $this->enter('老地方')->assertForbidden()->assertJsonPath('reason', 'passkey_required');
-        $this->enter('大廳')->assertNoContent();
+        $this->enter('大廳')->assertOk();
     }
 
     public function test_a_new_room_is_opened_with_or_without_a_password_as_the_user_chose(): void
     {
         $this->actAsOwnerInBrowser();
 
-        $this->enter('開放', ['create' => true])->assertNoContent();
+        $this->enter('開放', ['create' => true])->assertOk();
         $this->assertNull(MessageRoom::where('room_name', '開放')->sole()->password);
 
-        $this->enter('上鎖', ['create' => true, 'password' => 'abcd'])->assertNoContent();
+        $this->enter('上鎖', ['create' => true, 'password' => 'abcd'])->assertOk();
         $locked = MessageRoom::where('room_name', '上鎖')->sole();
         $this->assertTrue(Hash::check('abcd', $locked->password));
         $this->assertTrue($locked->members()->whereKey(User::sole()->id)->exists(), '開房的人知道密碼,直接是成員');
@@ -190,16 +237,16 @@ class PasswordRoomEntryTest extends TestCase
         $this->assertTrue(Hash::check('abcd', MessageRoom::sole()->password), '既有房間的密碼不被蓋掉');
     }
 
-    public function test_current_room_tells_whether_it_has_a_password(): void
+    public function test_joined_rooms_tell_whether_they_have_a_password(): void
     {
         $this->actAsOwnerInBrowser();
-        $this->enter('開放', ['create' => true])->assertNoContent();
-        $this->self()->assertOk()->assertJsonPath('data.current_room.has_password', false);
+        $this->enter('開放', ['create' => true])->assertOk();
+        $this->enter('上鎖', ['create' => true, 'password' => 'abcd'])->assertOk();
 
-        $this->enter('上鎖', ['create' => true, 'password' => 'abcd'])->assertNoContent();
-        $this->self()->assertOk()
-            ->assertJsonPath('data.current_room.has_password', true)
-            ->assertJsonMissingPath('data.current_room.password');
+        $this->browserJson('GET', '/api/joined-rooms')->assertOk()
+            ->assertJsonPath('data.0.has_password', false)
+            ->assertJsonPath('data.1.has_password', true)
+            ->assertJsonMissingPath('data.1.password');
     }
 
     public function test_the_passkey_options_only_offer_this_accounts_own_passkeys(): void
@@ -208,7 +255,7 @@ class PasswordRoomEntryTest extends TestCase
         $mine = new FakeAuthenticator;
         $this->addPasskey($mine)->assertCreated();
 
-        $allowed = $this->browserJson('POST', '/api/message-rooms/passkey-options')->assertOk()
+        $allowed = $this->browserJson('POST', '/api/joined-rooms/passkey-options')->assertOk()
             ->json('publicKey.allowCredentials');
 
         $this->assertCount(1, $allowed);

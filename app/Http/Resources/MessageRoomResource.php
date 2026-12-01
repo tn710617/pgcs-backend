@@ -5,6 +5,11 @@ namespace App\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/**
+ * 只給多房上線前的舊畫面看它原本那間房(見 User::currentMessageRoom);新畫面用 JoinedRoomResource。
+ *
+ * @mixin \App\Models\MessageRoom
+ */
 class MessageRoomResource extends JsonResource
 {
 
@@ -18,8 +23,7 @@ class MessageRoomResource extends JsonResource
         return [
             'id' => $this->id,
             'room_name' => $this->room_name,
-            'user_count' => $this->user_count,
-            // 前端拿它判斷要不要閒置上鎖(決策 7vsz-4e、7vsz-5f);密碼本身不送
+            'user_count' => $this->joinedUsers()->count(),
             'has_password' => $this->hasPassword(),
         ];
     }

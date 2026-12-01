@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\DB;
@@ -63,6 +64,17 @@ class User extends Authenticatable
 
     /**
      * Relations
+     */
+
+    /** 已加入、還沒離開的房(決策 13vsz-2a) */
+    public function joinedRooms(): BelongsToMany
+    {
+        return $this->belongsToMany(MessageRoom::class, 'joined_rooms');
+    }
+
+    /**
+     * 多房上線前的「目前的房」。新版不看它、也不會再指到別間,只在離開或刪房時清掉;
+     * 留著給還沒重新整理的舊畫面顯示(打到一半的字才複製得出來,13vsz-8b)、上線核對與退版。
      */
     public function currentMessageRoom(): BelongsTo
     {
