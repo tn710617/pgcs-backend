@@ -108,9 +108,10 @@ class JoinedRoomController extends Controller
 
         $left = DB::transaction(function () use ($user, $room) {
             $left = JoinedRoom::query()->of($user->id, $room)->delete() > 0;
-            RoomView::query()->where('user_id', $user->id)->where('message_room_id', $room)->delete();
             // 舊版留下的「目前的房」只剩上線核對與退版在用:離開了就不能再指著它(13vsz-8a)
             User::query()->whereKey($user->id)->where('current_room_id', $room)->update(['current_room_id' => null]);
+            // 一定在改 users 之後:「還在看」的寫入也是先鎖 users(外鍵)再鎖 room_views,順序相反會死結
+            RoomView::query()->where('user_id', $user->id)->where('message_room_id', $room)->delete();
 
             return $left;
         });
