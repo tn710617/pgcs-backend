@@ -11,7 +11,7 @@ use Tests\TestCase;
 
 /**
  * 「文字與檔案」那張票(04vsz)直接沿用的接口:房間的即時頻道只讓
- * 已登入且在那間房的人訂閱。
+ * 已登入且已加入那間房的人訂閱(決策 13vsz-2b)。
  */
 class BroadcastChannelAuthTest extends TestCase
 {
@@ -59,15 +59,15 @@ class BroadcastChannelAuthTest extends TestCase
     public function test_logged_in_user_in_the_room_can_subscribe(): void
     {
         $this->actAsOwnerInBrowser();
-        $this->browserJson('POST', '/api/message-rooms/create-or-enter', ['room_name' => $this->room->room_name])
-            ->assertNoContent();
+        $this->browserJson('POST', '/api/joined-rooms', ['room_name' => $this->room->room_name])
+            ->assertOk();
 
         $this->subscribe()->assertOk()->assertJsonStructure(['auth']);
     }
 
     public function test_the_old_user_id_bearer_cannot_subscribe(): void
     {
-        $user = User::factory()->create(['current_room_id' => $this->room->id]);
+        $user = User::factory()->joined($this->room)->create();
 
         $this->withHeader('Authorization', "Bearer {$user->id}")
             ->postJson('/broadcasting/auth', [

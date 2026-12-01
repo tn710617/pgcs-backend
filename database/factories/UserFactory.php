@@ -2,6 +2,8 @@
 
 namespace Database\Factories;
 
+use App\Models\JoinedRoom;
+use App\Models\MessageRoom;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -27,5 +29,15 @@ class UserFactory extends Factory
             'email' => fake()->safeEmail(),
             'note' => null,
         ]);
+    }
+
+    /** 已加入這幾間房,照給的順序(決策 13vsz-2a) */
+    public function joined(MessageRoom ...$rooms): static
+    {
+        return $this->afterCreating(function (User $user) use ($rooms) {
+            foreach ($rooms as $room) {
+                JoinedRoom::join($user->id, $room->id);
+            }
+        });
     }
 }

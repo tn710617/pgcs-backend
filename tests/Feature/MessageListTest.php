@@ -18,13 +18,14 @@ class MessageListTest extends TestCase
 
     private User $user;
 
+    private MessageRoom $room;
+
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->user = User::factory()->create([
-            'current_room_id' => MessageRoom::factory()->create()->id,
-        ]);
+        $this->room = MessageRoom::factory()->create();
+        $this->user = User::factory()->joined($this->room)->create();
         $this->actingAs($this->user);
     }
 
@@ -35,7 +36,7 @@ class MessageListTest extends TestCase
         foreach ($createdAts as $at) {
             $text = 'm'.str_pad((string) Message::count(), 3, '0', STR_PAD_LEFT);
             Message::factory()->create([
-                'message_room_id' => $roomId ?? $this->user->current_room_id,
+                'message_room_id' => $roomId ?? $this->room->id,
                 'user_id' => $this->user->id,
                 'message_content' => $text,
                 'created_at' => $at,
@@ -48,12 +49,13 @@ class MessageListTest extends TestCase
 
     private function list(?string $before = null)
     {
-        return $this->getJson(route('messages.index', array_filter(['before' => $before])))->assertOk();
+        return $this->getJson(route('rooms.messages.index', ['room' => $this->room] + array_filter(['before' => $before])))->assertOk();
     }
 
     private function since(Message $oldest)
     {
-        return $this->getJson(route('messages.index', [
+        return $this->getJson(route('rooms.messages.index', [
+            'room' => $this->room,
             'since' => $oldest->created_at->toIso8601String(),
             'since_id' => $oldest->id,
         ]));
@@ -62,7 +64,7 @@ class MessageListTest extends TestCase
     public function test_the_list_is_oldest_first_so_the_newest_is_at_the_bottom(): void
     {
         foreach (['first', 'second', 'third'] as $text) {
-            $this->postJson(route('messages.store'), ['message_content' => $text])->assertCreated();
+            $this->postJson(route('rooms.messages.store', $this->room), ['message_content' => $text])->assertCreated();
             $this->travel(1)->seconds();
         }
 
@@ -76,7 +78,7 @@ class MessageListTest extends TestCase
     {
         $this->freezeSecond();
         foreach (['first', 'second', 'third'] as $text) {
-            $this->postJson(route('messages.store'), ['message_content' => $text])->assertCreated();
+            $this->postJson(route('rooms.messages.store', $this->room), ['message_content' => $text])->assertCreated();
         }
 
         $this->assertSame(
@@ -212,14 +214,14 @@ class MessageListTest extends TestCase
         ]);
         $second = Message::where('message_content', $texts[1])->sole();
 
-        $response = $this->getJson(route('messages.index', ['since' => '2026-11-27T14:30:15+08:00', 'since_id' => $second->id]))->assertOk();
+        $response = $this->getJson(route('rooms.messages.index', ['room' => $this->room, 'since' => '2026-11-27T14:30:15+08:00', 'since_id' => $second->id]))->assertOk();
 
         $this->assertSame(array_slice($texts, 1), $response->collect('data')->pluck('message_content')->all());
     }
 
     public function test_since_without_its_id_or_with_a_non_date_is_rejected(): void
     {
-        $this->getJson(route('messages.index', ['since' => '2026-11-27T06:30:15+00:00']))->assertUnprocessable();
-        $this->getJson(route('messages.index', ['since' => 'yesterday-ish', 'since_id' => 'x']))->assertUnprocessable();
+        $this->getJson(route('rooms.messages.index', ['room' => $this->room, 'since' => '2026-11-27T06:30:15+00:00']))->assertUnprocessable();
+        $this->getJson(route('rooms.messages.index', ['room' => $this->room, 'since' => 'yesterday-ish', 'since_id' => 'x']))->assertUnprocessable();
     }
 }

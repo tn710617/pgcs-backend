@@ -23,20 +23,21 @@ class ContentSharingTest extends TestCase
 
     private User $user;
 
+    private MessageRoom $room;
+
     protected function setUp(): void
     {
         parent::setUp();
         Storage::fake('uploads');
 
-        $this->user = User::factory()->create([
-            'current_room_id' => MessageRoom::factory()->create()->id,
-        ]);
+        $this->room = MessageRoom::factory()->create();
+        $this->user = User::factory()->joined($this->room)->create();
         $this->actingAs($this->user);
     }
 
     private function upload(UploadedFile $file)
     {
-        return $this->post(route('messages.store'), ['file' => $file], ['Accept' => 'application/json']);
+        return $this->post(route('rooms.messages.store', $this->room), ['file' => $file], ['Accept' => 'application/json']);
     }
 
     public function test_a_file_of_exactly_50mb_with_any_extension_is_stored(): void
@@ -92,12 +93,12 @@ class ContentSharingTest extends TestCase
     {
         $text = Str::repeat('字', 49_999).'尾';
 
-        $this->postJson(route('messages.store'), ['message_content' => $text])->assertCreated();
+        $this->postJson(route('rooms.messages.store', $this->room), ['message_content' => $text])->assertCreated();
 
         $this->assertSame($text, Message::sole()->message_content);
-        $this->assertSame($text, $this->getJson(route('messages.index'))->json('data.0.message_content'));
+        $this->assertSame($text, $this->getJson(route('rooms.messages.index', $this->room))->json('data.0.message_content'));
 
-        $this->postJson(route('messages.store'), ['message_content' => $text.'x'])
+        $this->postJson(route('rooms.messages.store', $this->room), ['message_content' => $text.'x'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('message_content');
         $this->assertSame(1, Message::count());
@@ -105,14 +106,14 @@ class ContentSharingTest extends TestCase
 
     public function test_pokemon_fields_are_gone_from_what_is_stored_and_returned(): void
     {
-        $this->postJson(route('messages.store'), [
+        $this->postJson(route('rooms.messages.store', $this->room), [
             'message_content' => 'hello',
             'end_at' => '1112',
             'is_hatched' => true,
         ])->assertCreated();
 
         $this->assertArrayNotHasKey('end_at', Message::sole()->getAttributes());
-        $item = $this->getJson(route('messages.index'))->json('data.0');
+        $item = $this->getJson(route('rooms.messages.index', $this->room))->json('data.0');
         $this->assertArrayNotHasKey('end_at', $item);
         $this->assertArrayNotHasKey('is_hatched', $item);
         $this->assertSame('text', $item['type']);
@@ -148,9 +149,9 @@ class ContentSharingTest extends TestCase
     public function test_sending_text_or_a_file_broadcasts_one_new_content_event_on_the_room_channel(): void
     {
         Event::fake([MessageCreated::class]);
-        $roomChannel = (new PrivateChannel('messageRooms.'.$this->user->current_room_id))->name;
+        $roomChannel = (new PrivateChannel('messageRooms.'.$this->room->id))->name;
 
-        $this->postJson(route('messages.store'), ['message_content' => 'hi'])->assertCreated();
+        $this->postJson(route('rooms.messages.store', $this->room), ['message_content' => 'hi'])->assertCreated();
         $this->upload(UploadedFile::fake()->create('a.pdf', 1))->assertCreated();
 
         Event::assertDispatchedTimes(MessageCreated::class, 2);
@@ -166,7 +167,7 @@ class ContentSharingTest extends TestCase
     {
         Event::fake([MessageCreated::class]);
 
-        $this->postJson(route('messages.store'), ['message_content' => '秘密的內容'])->assertCreated();
+        $this->postJson(route('rooms.messages.store', $this->room), ['message_content' => '秘密的內容'])->assertCreated();
         $this->upload(UploadedFile::fake()->create('機密報告.pdf', 1))->assertCreated();
 
         $payloads = [];
@@ -187,7 +188,7 @@ class ContentSharingTest extends TestCase
         $this->upload(UploadedFile::fake()->image('貓.jpg'))->assertCreated();
         $message = Message::sole();
 
-        $item = $this->getJson(route('messages.index'))->json('data.0');
+        $item = $this->getJson(route('rooms.messages.index', $this->room))->json('data.0');
 
         $this->assertSame('file', $item['type']);
         $this->assertNull($item['message_content']);
@@ -216,9 +217,9 @@ class ContentSharingTest extends TestCase
 
     public function test_sending_neither_text_nor_file_or_both_is_rejected(): void
     {
-        $this->postJson(route('messages.store'), [])->assertUnprocessable();
+        $this->postJson(route('rooms.messages.store', $this->room), [])->assertUnprocessable();
 
-        $this->post(route('messages.store'), [
+        $this->post(route('rooms.messages.store', $this->room), [
             'message_content' => 'x',
             'file' => UploadedFile::fake()->create('a.txt', 1),
         ], ['Accept' => 'application/json'])->assertUnprocessable();

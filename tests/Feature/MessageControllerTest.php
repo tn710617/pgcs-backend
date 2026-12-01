@@ -16,9 +16,8 @@ class MessageControllerTest extends TestCase
     {
         $this->withoutExceptionHandling();
 
-        $user = User::factory()->create([
-            'current_room_id' => MessageRoom::factory()->create()->id,
-        ]);
+        $room = MessageRoom::factory()->create();
+        $user = User::factory()->joined($room)->create();
 
         $expectation = [
             'message_content' => '1.1111,-1.1111',
@@ -29,28 +28,27 @@ class MessageControllerTest extends TestCase
 
         $this->actingAs($user);
 
-        $this->postJson(route('messages.store'), $expectation)
+        $this->postJson(route('rooms.messages.store', $room), $expectation)
             ->assertCreated();
 
         $this->assertDatabaseHas('messages', [
             'message_content' => $expectation['message_content'],
-            'message_room_id' => User::find($expectation['user_id'])->currentMessageRoom->id,
+            'message_room_id' => $room->id,
         ]);
     }
 
     public function test_can_index_messages()
     {
-        $user = User::factory()->create([
-            'current_room_id' => MessageRoom::factory()->create()->id,
-        ]);
+        $room = MessageRoom::factory()->create();
+        $user = User::factory()->joined($room)->create();
 
         $messages = Message::factory()->count(10)->create([
-            'message_room_id' => $user->current_room_id,
+            'message_room_id' => $room->id,
             'user_id' => $user->id,
         ]);
 
         $response = $this->actingAs($user)
-            ->getJson(route('messages.index'))
+            ->getJson(route('rooms.messages.index', $room))
             ->assertOk()
             ->assertJsonCount(10, 'data');
 

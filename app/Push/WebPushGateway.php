@@ -3,6 +3,7 @@
 namespace App\Push;
 
 use App\Models\PushSubscription;
+use Closure;
 use Illuminate\Support\Facades\Log;
 use Minishlink\WebPush\Subscription;
 use Minishlink\WebPush\WebPush;
@@ -21,7 +22,7 @@ class WebPushGateway implements PushGateway
         private readonly array $clientOptions = [],
     ) {}
 
-    public function send(iterable $subscriptions, string $payload): array
+    public function send(iterable $subscriptions, Closure $payloadFor): array
     {
         if (empty($this->vapid['public_key']) || empty($this->vapid['private_key'])) {
             Log::warning('webpush: VAPID 金鑰沒設,這一則不推送');
@@ -42,7 +43,7 @@ class WebPushGateway implements PushGateway
                 'publicKey' => $subscription->p256dh,
                 'authToken' => $subscription->auth,
                 'contentEncoding' => 'aes128gcm',
-            ]), $payload);
+            ]), $payloadFor($subscription));
         }
 
         $gone = [];

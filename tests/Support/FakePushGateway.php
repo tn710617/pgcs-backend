@@ -4,6 +4,7 @@ namespace Tests\Support;
 
 use App\Models\PushSubscription;
 use App\Push\PushGateway;
+use Closure;
 
 /**
  * 測試用的推送出口:記下送了什麼給哪幾台,不連外。
@@ -17,12 +18,12 @@ class FakePushGateway implements PushGateway
     /** @var list<string> */
     public array $gone = [];
 
-    public function send(iterable $subscriptions, string $payload): array
+    public function send(iterable $subscriptions, Closure $payloadFor): array
     {
         $gone = [];
         foreach ($subscriptions as $subscription) {
             /** @var PushSubscription $subscription */
-            $this->sent[] = ['endpoint' => $subscription->endpoint, 'payload' => $payload];
+            $this->sent[] = ['endpoint' => $subscription->endpoint, 'payload' => $payloadFor($subscription)];
             if (in_array($subscription->endpoint, $this->gone, true)) {
                 $gone[] = $subscription->endpoint;
             }

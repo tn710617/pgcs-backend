@@ -36,15 +36,34 @@
 
 看 `deployment/README.md`:本機組好映像送上主機,主機 hook 只換上與收尾;守著它的是 `tests/Unit/DeploymentScriptsTest.php`。
 
+## 多房:已加入的房間與已讀位置(決策 13vsz)
+
+- 帳號可以同時待在多間房。**已加入**的紀錄在 `joined_rooms`(`app/Models/JoinedRoom.php`):進房就有一列,
+  按「離開」、房間被刪或帳號被移除才沒有;流水號就是按鈕的順序。收發、即時頻道、「還在看」、推送對象、人數都只看它。
+  `message_room_members` 是密碼成員名單(離開後仍保留、不含沒密碼的房),不能拿來判斷誰在房裡。
+- 「現在看哪一間」由每個畫面自己記,網站不記。每個收發請求都指明房間(`api/rooms/{room}/messages`;
+  刪除與下載照那一則所在的房);沒加入、已離開、已刪除一律是 404、`reason: room_not_joined`(`app/Exceptions/RoomNotJoined.php`),不用 403。
+  寫入內容時鎖住自己那一列,離開與刪房要等它寫完,之後才到的拒收。
+- 輸入房號進房是 `POST api/joined-rooms`(已加入的房直接回那一間、不再驗);閒置上鎖後的解鎖是 `POST api/joined-rooms/{room}/unlock`;
+  離開是 `DELETE api/joined-rooms/{room}`,同時經 `users.{id}` 送出 `RoomLeft`。
+- 未讀數 = 別人傳的、排在已讀位置(那一則的建立時間與 id)之後的內容,一次查完所有房間。
+  位置只隨「還在看」回報推進到畫面實際載入的最後一則(`last_message_id`),不倒退。
+- `users.current_room_id` 與 `message_rooms.user_count` 是舊版留下的:新版不照它們做判斷,只在離開與刪房時把前者清掉;
+  前者還給沒重新整理的舊畫面看。舊版的路徑(`api/messages` 的讀取與送出、`api/message-rooms/*`)已拿掉。
+  上線、核對與退版的步驟在 `deployment/README.md` 第 6 節。
+
 ## 網頁推送(通知)
 
-- 有新內容時 `app/Jobs/SendNewContentPush.php` 推給同房其他帳號的每一台裝置;每台裝置的訂閱在 `push_subscriptions`,
+- 有新內容時 `app/Jobs/SendNewContentPush.php` 推給每一個**已加入**、還沒離開那間房的帳號(發送者除外)的每一台裝置,
+  不論他現在看哪一間(13vsz-2a)。推送帶房間編號、有沒有密碼、收件帳號自己的未讀總數;沒密碼的房才帶房號,
+  文字內容與檔名都不帶(13vsz-5a、7b);每台裝置的訂閱在 `push_subscriptions`,
   前端經 `api/push-subscriptions` 登記 / 取消、從 `api/push-subscriptions/key` 拿公鑰。
-- 同帳號任一台正看著那間房,整個帳號都不推,那一則之後也不補送(決策 9vsz-4a、4b):
+- 同帳號任一台正看著那間房,整個帳號都不推那一間的,那一則之後也不補送;看著別間照推(決策 9vsz-4a、4b、13vsz-5a):
   前端分頁在前景且停在房間時定期打 `api/room-views`,記在 `room_views`,**每一台(分頁代號 `viewer`)各記一筆**(11vsz-2e);
   那一台離開的那一刻打 `api/room-views/leave`,只清掉它自己那一筆,帳號沒有別台在看就立刻恢復推送(11vsz-2c);
   送不出「離開了」的那一台,最後一次回報一分鐘後照舊當作離開(11vsz-2d;`app/Models/RoomView.php` 的 `FRESH_FOR_SECONDS`)。
-  同一個「還在看」的回報也經帳號自己的頻道 `users.{id}` 送出 `RoomViewed`,同帳號其他台收到就把未讀數歸零(9vsz-5b)。
+  同一個「還在看」的回報也經帳號自己的頻道 `users.{id}` 送出 `RoomViewed`,帶著房間編號與照新的已讀位置算出的未讀數,
+  同帳號其他台只改那一間(13vsz-7b)。
 - 金鑰是 `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`(另可給 `VAPID_SUBJECT`,預設 `APP_URL`),用 `php artisan webpush:vapid-keys` 產生;
   沒設就不送,前端當作不支援。正式站的值放在加密的正式設定檔。
 - 測試把出口換成 `tests/Support/FakePushGateway.php`;真的那一支(`app/Push/WebPushGateway.php`)在
