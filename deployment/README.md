@@ -164,8 +164,21 @@ App\Models\JoinedRoom::join('<帳號編號>', '<房間編號>');
 
 ### 退回舊版
 
-沒有自動退版(第 3 節),照樣是 revert 後重新部署,但**部署舊版之前**先把每個帳號的房間寫回舊欄位:
-已加入的房裡最近有新內容的那一間,一間都沒有就是不在任何房;再照它重算人數。
+沒有自動退版(第 3 節),照樣是 revert 後重新部署,但部署舊版之前要先把每個帳號的房間寫回舊欄位。
+**寫回之後到舊版接手之前,新版不能再寫資料庫**:新版的進房不寫舊欄位,離開與到期清房只會把它清掉、不會改指剩下的房,
+舊版一接手那些人就不在任何房。所以先停掉會寫資料庫的兩個容器(收請求的 `pgcs-backend`、跑背景工作與每小時清房的 `pgcs-queue`);
+手動停掉的容器不會自己起來(主機或 docker 重新啟動除外),要到第 5 步由 hook 用舊版換上。
+**從第 2 步到第 5 步完成,網站不能用**(第 5 步包含在本機組映像與送上主機的時間),先請大家複製文字、等檔案傳完。
+第 3、4 步的 SQL 直接在主機的 MySQL 跑,不經過容器。步驟與 SQL 由 `tests/Feature/RollbackGuideTest.php` 守著。
+
+1. 在本機把前後端都 revert 好、commit 進各自的 `main`,先不要部署;備份資料庫。
+2. 在主機上停掉新版,並確認 `docker ps` 裡沒有這兩個:
+
+   ```
+   docker stop pgcs-backend pgcs-queue
+   ```
+
+3. 寫回舊欄位:每個帳號已加入的房裡最近有新內容的那一間,一間都沒有就是不在任何房;再照它重算人數。
 
 ```sql
 UPDATE users u SET u.current_room_id = (
@@ -178,9 +191,28 @@ UPDATE users u SET u.current_room_id = (
 UPDATE message_rooms r SET r.user_count = (SELECT COUNT(*) FROM users u WHERE u.current_room_id = r.id);
 ```
 
-然後前後端都 revert、先後端再前端,並請大家重新整理。
+4. 核對,兩句都要是 0 列。第一句找「指著沒加入的房」與「有加入的房卻沒指著任何一間」的帳號,第二句找人數不對的房。
+   有列就是第 2 步之後還有東西在寫:回到第 2 步確認停好了,再重跑第 3、4 步。
 
+```sql
+SELECT u.id, u.display_name, u.current_room_id
+FROM users u
+LEFT JOIN joined_rooms j ON j.user_id = u.id AND j.message_room_id = u.current_room_id
+WHERE j.id IS NULL
+  AND (u.current_room_id IS NOT NULL OR EXISTS (SELECT 1 FROM joined_rooms x WHERE x.user_id = u.id));
+SELECT r.id, r.room_name, r.user_count
+FROM message_rooms r
+WHERE r.user_count <> (SELECT COUNT(*) FROM joined_rooms j JOIN users u ON u.id = j.user_id
+  WHERE j.message_room_id = r.id AND u.current_room_id = r.id);
+```
+
+5. 在本機跑後端的 `deployment/deploy.sh`,看到 `Deployment completed successfully` 後馬上部署前端,再請大家重新整理。
+
+- **第 5 步失敗、hook 還沒換上新容器**(映像沒送成功⋯):要先恢復服務就在主機 `docker start pgcs-backend pgcs-queue`,新版照跑;
+  之後再退版要**從第 2 步重做**。hook 已經換上舊版才失敗的,照第 3 節處理,**不要**再跑第 3 步的 SQL:
+  舊版可能已經在收請求,重跑會蓋掉大家在舊版的換房與離開。
 - **會失去**:每個帳號只留一間,其餘已加入的房要自己重新輸入房號(有密碼的仍可用 passkey),在那之前收不到它們的通知;
-  各房的未讀數沒有了。訊息、檔案、房間密碼與成員名單都還在。
+  各房的未讀數沒有了。停掉的這段時間不能收發,還在排隊的即時更新可能不會送出,重新整理就會看到。
+  訊息、檔案、房間密碼與成員名單都還在。
 - revert 不會刪 `joined_rooms`:表留在資料庫裡、舊版不看它。**之後要再上新版**,部署前先跑上面〈上線〉那兩句 `DELETE`,
   讓轉移照當時的房間重做;不清的話,會照退版前的舊紀錄把人放回已經離開的房。
