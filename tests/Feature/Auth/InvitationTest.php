@@ -51,6 +51,17 @@ class InvitationTest extends TestCase
         $this->passkeyLogin($device)->assertOk()->assertJsonPath('data.display_name', '小美');
     }
 
+    /** 新人還沒有 passkey,邀請的建立選項沒有要擋的(決策 14vsz-2c) */
+    public function test_invitation_options_exclude_nothing(): void
+    {
+        $token = $this->createInvitation('新來的');
+        $this->newBrowser();
+
+        $this->browserJson('POST', "/api/account-links/{$token}/options", ['display_name' => '新人'])
+            ->assertOk()
+            ->assertJsonPath('publicKey.excludeCredentials', []);
+    }
+
     public function test_a_used_invitation_is_rejected_the_second_time(): void
     {
         $token = $this->createInvitation();

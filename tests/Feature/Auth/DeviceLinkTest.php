@@ -179,6 +179,19 @@ class DeviceLinkTest extends TestCase
         $this->assertSame(1, User::where('role', 'invitee')->count());
     }
 
+    /** 加裝置照舊擋該帳號既有的 passkey:同一個存放處不會多出第二把同帳號的(決策 14vsz-2c) */
+    public function test_device_link_options_exclude_the_accounts_existing_passkeys(): void
+    {
+        $token = $this->issueTokenAsInvitee();
+        $this->newBrowser();
+
+        $excluded = $this->browserJson('POST', "/api/account-links/{$token}/options")
+            ->assertOk()
+            ->json('publicKey.excludeCredentials');
+
+        $this->assertSame([$this->phone->credentialIdBase64Url()], array_column($excluded, 'id'));
+    }
+
     public function test_a_link_older_than_ten_minutes_is_rejected(): void
     {
         $token = $this->issueTokenAsInvitee();

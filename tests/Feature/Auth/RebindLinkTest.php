@@ -73,6 +73,19 @@ class RebindLinkTest extends TestCase
         $this->assertSame('會弄丟手機的人', $this->invitee->fresh()->note);
     }
 
+    /**
+     * 重新綁定不擋舊的那把:同一個存放處已有這個帳號的 passkey 時,新的蓋掉它;舊的在完成時本來就全部作廢(決策 14vsz-2c)
+     */
+    public function test_rebind_options_do_not_exclude_the_accounts_existing_passkeys(): void
+    {
+        $token = $this->createRebindLink();
+        $this->newBrowser();
+
+        $this->browserJson('POST', "/api/account-links/{$token}/options")
+            ->assertOk()
+            ->assertJsonPath('publicKey.excludeCredentials', []);
+    }
+
     public function test_rebinding_kills_every_old_passkey_and_old_login_but_the_new_one_works(): void
     {
         $secondOld = new FakeAuthenticator;
