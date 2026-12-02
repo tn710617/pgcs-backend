@@ -61,7 +61,11 @@ class AccountLinkController extends Controller
         } else {
             $displayName = $link->user->display_name;
             $userId = $link->user->id;
-            $exclude = $link->user->passkeys()->pluck('credential_id')->all();
+            // 加裝置擋該帳號既有的 passkey;重新綁定不擋,讓同一個存放處裡舊的那把被新的蓋掉 ——
+            // 舊的在完成時本來就全部作廢(決策 14vsz-2c、3vsz-2e)
+            $exclude = $link->type === AccountLink::TYPE_DEVICE
+                ? $link->user->passkeys()->pluck('credential_id')->all()
+                : [];
         }
 
         $request->session()->put(self::PENDING_KEY, [
