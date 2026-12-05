@@ -269,6 +269,22 @@ class DeploymentScriptsTest extends TestCase
         $this->assertNull($this->indexOfCall($this->dockerCalls(), 'compose'));
     }
 
+    /** 切回還沒有資料庫映像的舊版時,這一支 hook 在動任何東西之前停手:要換回舊的 hook(deployment/README.md 7-4) */
+    public function test_hook_stops_before_touching_anything_for_a_version_without_a_postgres_image(): void
+    {
+        $app = $this->makeAppRepo();
+        $old = $this->git($app, 'rev-parse HEAD');
+        file_put_contents("{$app}/deployment/image-tags.sh", "#!/usr/bin/env bash\necho PGCS_APP_IMAGE=pgcs-backend-app:aaaaaaaaaaaa\necho PGCS_NGINX_IMAGE=pgcs-backend-nginx:cfg-bbbbbbbbbbbb\n");
+        $this->commitFile($app, 'marker.txt', "new\n");
+        $this->git($app, "read-tree -u --reset {$old}");
+
+        $result = $this->runHook($app, ['FAKE_PRESENT_IMAGES' => 'pgcs-backend-app:aaaaaaaaaaaa pgcs-backend-nginx:cfg-bbbbbbbbbbbb']);
+
+        $this->assertNotSame(0, $result['exit']);
+        $this->assertSame("old\n", file_get_contents("{$app}/marker.txt"));
+        $this->assertSame([], $this->dockerCalls());
+    }
+
     /** 資料庫資料夾不在,compose 會在別處起一個空的資料庫、migrate 建出一個空網站(決策 15vsz-2c) */
     public function test_hook_stops_before_touching_anything_when_the_database_folder_is_missing(): void
     {
