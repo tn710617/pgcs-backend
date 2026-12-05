@@ -31,7 +31,7 @@
   - `pgcs-backend-nginx:cfg-<12 碼>` —— 只有 nginx 設定與網站的公開檔案(`public/`),標記取自這兩樣的 git 雜湊;主機上已經有就印「主機上已經有了,映像沒變、跳過」,不組不送。
   - `pgcs-backend-postgres:cfg-<12 碼>` —— 資料庫,標記取自 `deployment/docker/postgres` 的 git 雜湊;同樣主機上有就跳過。
 - 主機上沒有的映像:本機組(`linux/amd64`)→ `docker save | gzip | ssh linode-blog docker load` → 再問一次主機確認收到。
-- 兩個映像都確認在主機上,才 `git push linode main`。任何一步失敗都停在那裡、沒推程式,主機什麼都沒換。
+- 三個映像都確認在主機上,才 `git push linode main`。任何一步失敗都停在那裡、沒推程式,主機什麼都沒換。
 
 推上去之後主機的 hook 接手(下一節),它印的東西會出現在 `git push` 的輸出裡。最後一行是 `Deployment completed successfully` 才算部署完成。
 

@@ -7,7 +7,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * 用假的 docker / ssh 跑真正的部署腳本(決策 1vsz-2g、1vsz-2j、1vsz-2k、1vsz-2l,票 02vsz):
  * deployment/docker/post-receive.hook(主機上的 hook)、deployment/deploy.sh(本機那一道指令)、
- * deployment/image-tags.sh(兩邊都用它算這一版要哪兩個映像)。
+ * deployment/image-tags.sh(兩邊都用它算這一版要哪幾個映像)。
  *
  * 每個測試建一個拋棄式 git repo,放進本 repo 的 deployment/ 副本,PATH 最前面是假的 docker 與 ssh;
  * 假的那兩支把每一次呼叫記下來,測試照紀錄斷言哪些 docker 指令跑了、哪些沒跑。

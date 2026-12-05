@@ -2,7 +2,7 @@
 # 後端主機的 post-receive hook。裝在主機 /var/www/html/PGCS-backend/.git/hooks/post-receive(複製過去,
 # 並把下面 ENCRYPTION_KEY 的預設值換成真的解密鑰匙);逐步說明與怎麼裝見 deployment/README.md。
 #
-# 這支 hook 不組映像、不裝套件(決策 1vsz-2a、1vsz-2c、1vsz-2g):兩個映像在本機組好、經 ssh 送上來
+# 這支 hook 不組映像、不裝套件(決策 1vsz-2a、1vsz-2c、1vsz-2g):映像都在本機組好、經 ssh 送上來
 # (deployment/deploy.sh)。這一版要的映像不在主機上,就在動工作目錄與容器之前停手,舊站照跑。
 # 守著它的是 tests/Unit/DeploymentScriptsTest.php。
 # PGCS_BACKEND_DIR / PGCS_UPLOADS_DIR / PGCS_PGSQL_DIR / PGCS_ENV_KEY 只給那個測試換成暫存的值用;主機上不設它們。

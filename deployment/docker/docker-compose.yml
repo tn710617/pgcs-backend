@@ -1,13 +1,13 @@
 # Pokemon Go Coordinate Sharing 後端 - Docker Compose 配置(正式環境)
 #
 # 這份 compose 不組映像,也不從任何映像存放處拉(決策 1vsz-2a、1vsz-2c,票 02vsz):
-#   - 兩個映像在需求方的電腦上組好、經 ssh 送上主機(deployment/deploy.sh);
+#   - 映像都在需求方的電腦上組好、經 ssh 送上主機(deployment/deploy.sh);
 #   - 要用哪一版由環境變數 PGCS_APP_IMAGE / PGCS_NGINX_IMAGE / PGCS_POSTGRES_IMAGE 指定,值是 deployment/image-tags.sh 算出來的;
 #     主機上的 post-receive hook 每次部署自己算、自己 export。手動跑 compose 時先在主機程式目錄
 #     `export $(bash deployment/image-tags.sh main)`(見 deployment/README.md)。
 #   - 每個服務都設了不拉:映像不在主機上時 `up` 直接失敗,不組也不拉。
 #
-# 程式碼與套件都在映像裡;主機只掛三樣進來(決策 4vsz-2a):
+# 程式碼與套件都在映像裡;主機掛給 app、reverb、queue 的只有三樣(決策 4vsz-2a):
 #   - 執行紀錄:主機程式目錄的 storage/logs(git clean -df 不刪被忽略的檔,紀錄留得住)
 #   - 正式設定檔:主機程式目錄的 .env(hook 在新容器裡解密寫進來)
 #   - 上傳檔資料夾:/var/lib/pgcs-backend/uploads,在程式目錄外面,部署的清理碰不到它(決策 4vsz-2c);
