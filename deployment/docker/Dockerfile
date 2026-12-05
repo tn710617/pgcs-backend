@@ -39,15 +39,11 @@ ADD --chmod=0755 https://github.com/mlocati/docker-php-extension-installer/relea
 # redis 為 PECL extension，install-php-extensions 在 Alpine 3.24 不會自動安裝 autoconf，
 # 因此先自行安裝 PHPIZE_DEPS，編譯完成後移除
 RUN apk add --no-cache --virtual .phpize-build-deps ${PHPIZE_DEPS} && \
-    install-php-extensions pdo_mysql redis pcntl bcmath intl mbstring zip opcache && \
+    install-php-extensions pdo_pgsql redis pcntl bcmath intl mbstring zip opcache && \
     apk del .phpize-build-deps
 
 # Install requirements
-# Alpine 的 mysql-client 實為 MariaDB 11 客戶端：
-# - 需要 mariadb-connector-c 提供 caching_sha2_password plugin 才能登入 MySQL 8
-# - 預設會驗證伺服器憑證，MySQL 8 的自簽憑證會被拒絕，因此略過驗證
-RUN apk add --no-cache git mysql-client mariadb-connector-c supervisor logrotate && \
-    printf "[client]\nskip-ssl-verify-server-cert\n" > /etc/my.cnf.d/zz-skip-ssl-verify.cnf
+RUN apk add --no-cache git supervisor logrotate
 
 # 使用 production php.ini，並隱藏 X-Powered-By
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" && \

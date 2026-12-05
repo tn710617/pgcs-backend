@@ -27,6 +27,7 @@ class DeploymentScriptsTest extends TestCase
         mkdir($this->tmp.'/bin', 0777, true);
         mkdir($this->tmp.'/home', 0777, true);
         mkdir($this->tmp.'/uploads', 0777, true);
+        mkdir($this->tmp.'/pgsql', 0777, true);
         $this->writeFakes();
     }
 
@@ -66,7 +67,7 @@ class DeploymentScriptsTest extends TestCase
         $app = $this->makePushedAppRepo();
         $tags = $this->imageTags($app, 'main');
         $result = $this->runHook($app, [
-            'FAKE_PRESENT_IMAGES' => $this->line($tags, 'PGCS_APP_IMAGE').' '.$this->line($tags, 'PGCS_NGINX_IMAGE'),
+            'FAKE_PRESENT_IMAGES' => $this->allImages($tags),
         ]);
 
         $this->assertSame(0, $result['exit'], $result['output']);
@@ -99,7 +100,7 @@ class DeploymentScriptsTest extends TestCase
         $tags = $this->imageTags($app, 'main');
 
         $result = $this->runHook($app, [
-            'FAKE_PRESENT_IMAGES' => $this->line($tags, 'PGCS_APP_IMAGE').' '.$this->line($tags, 'PGCS_NGINX_IMAGE'),
+            'FAKE_PRESENT_IMAGES' => $this->allImages($tags),
             'PGCS_UPLOADS_DIR' => $this->tmp.'/no-such-dir',
         ]);
 
@@ -116,7 +117,7 @@ class DeploymentScriptsTest extends TestCase
         $tags = $this->imageTags($app, 'main');
 
         $result = $this->runHook($app, [
-            'FAKE_PRESENT_IMAGES' => $this->line($tags, 'PGCS_APP_IMAGE').' '.$this->line($tags, 'PGCS_NGINX_IMAGE'),
+            'FAKE_PRESENT_IMAGES' => $this->allImages($tags),
             'PGCS_ENV_KEY' => '',
         ]);
 
@@ -134,10 +135,11 @@ class DeploymentScriptsTest extends TestCase
         file_put_contents($this->tmp.'/uploads/keep.txt', "upload\n");
 
         $result = $this->runHook($app, [
-            'FAKE_PRESENT_IMAGES' => "{$newApp} {$newNginx}",
+            'FAKE_PRESENT_IMAGES' => $this->allImages($tags),
             'FAKE_IMAGE_LS' => implode(' ', [
                 $newApp, 'pgcs-backend-app:aaaaaaaaaaaa', 'pgcs-backend-app:latest',
                 $newNginx, 'pgcs-backend-nginx:cfg-bbbbbbbbbbbb', 'pgcs-backend-nginx:latest',
+                $this->line($tags, 'PGCS_POSTGRES_IMAGE'), 'pgcs-backend-postgres:cfg-dddddddddddd',
                 'blog-backend-app:cfg-cccccccccccc',
             ]),
         ]);
@@ -147,7 +149,10 @@ class DeploymentScriptsTest extends TestCase
         $this->assertSame("new\n", file_get_contents("{$app}/marker.txt"));
         $this->assertSame("upload\n", file_get_contents($this->tmp.'/uploads/keep.txt'));
         $this->assertFileExists("{$app}/.env", '單檔掛載前 .env 要先在,不然 docker 會建成資料夾');
-        $this->assertStringContainsString("PGCS_APP_IMAGE={$newApp} PGCS_NGINX_IMAGE={$newNginx}", file_get_contents($this->tmp.'/compose-env.log'));
+        $this->assertStringContainsString(
+            "PGCS_APP_IMAGE={$newApp} PGCS_NGINX_IMAGE={$newNginx} PGCS_POSTGRES_IMAGE={$this->line($tags, 'PGCS_POSTGRES_IMAGE')}",
+            file_get_contents($this->tmp.'/compose-env.log'),
+        );
 
         $calls = $this->dockerCalls();
         $this->assertStringNotContainsString('cli-alpine', implode("\n", $calls));
@@ -172,7 +177,9 @@ class DeploymentScriptsTest extends TestCase
         // 只刪這一套自己標過的舊版;:latest 與別的專案的不動(那些列給需求方,點頭才刪)
         $removed = array_values(array_filter($calls, fn ($c) => str_starts_with($c, 'image rm ')));
         sort($removed);
-        $this->assertSame(['image rm pgcs-backend-app:aaaaaaaaaaaa', 'image rm pgcs-backend-nginx:cfg-bbbbbbbbbbbb'], $removed);
+        $this->assertSame([
+            'image rm pgcs-backend-app:aaaaaaaaaaaa', 'image rm pgcs-backend-nginx:cfg-bbbbbbbbbbbb', 'image rm pgcs-backend-postgres:cfg-dddddddddddd',
+        ], $removed);
     }
 
     public function test_hook_keeps_old_images_when_a_step_after_the_switch_fails(): void
@@ -181,7 +188,7 @@ class DeploymentScriptsTest extends TestCase
         $tags = $this->imageTags($app, 'main');
 
         $result = $this->runHook($app, [
-            'FAKE_PRESENT_IMAGES' => $this->line($tags, 'PGCS_APP_IMAGE').' '.$this->line($tags, 'PGCS_NGINX_IMAGE'),
+            'FAKE_PRESENT_IMAGES' => $this->allImages($tags),
             'FAKE_IMAGE_LS' => 'pgcs-backend-app:aaaaaaaaaaaa',
             'FAKE_EXEC_FAILS' => 'migrate',
         ]);
@@ -210,9 +217,74 @@ class DeploymentScriptsTest extends TestCase
             $this->assertStringContainsString('../../.env:/var/www/html/.env', $block, $service);
             $this->assertStringContainsString('../../storage/logs:/var/www/html/storage/logs', $block, $service);
         }
-        foreach (['app', 'reverb', 'queue', 'nginx'] as $service) {
+        foreach (['app', 'reverb', 'queue', 'nginx', 'postgres'] as $service) {
             $this->assertStringContainsString('pull_policy: never', $this->serviceBlock($compose, $service), $service);
         }
+    }
+
+    /** PGCS 自己一台 PostgreSQL:同一份 compose、自己的網路、不對主機開埠、資料在程式目錄外(決策 15vsz-2b、2c) */
+    public function test_compose_runs_its_own_postgres_on_its_own_network_with_data_outside_the_app_folder(): void
+    {
+        $compose = file_get_contents($this->repoRoot.'/deployment/docker/docker-compose.yml');
+        $hook = file_get_contents($this->repoRoot.'/deployment/docker/post-receive.hook');
+        $postgres = $this->serviceBlock($compose, 'postgres');
+
+        $this->assertStringContainsString('image: ${PGCS_POSTGRES_IMAGE:?', $postgres);
+        $this->assertStringNotContainsString('ports:', $postgres, '不對主機開埠');
+        $this->assertMatchesRegularExpression('/networks:\n\s+- pgcs_net\n/', $postgres);
+        preg_match('/^PGSQL_DIR="\$\{PGCS_PGSQL_DIR:-([^}]+)\}"/m', $hook, $m);
+        $this->assertSame('/var/lib/pgcs-backend/pgsql', $m[1] ?? null, 'hook 要寫明資料庫資料夾');
+        $this->assertStringContainsString("{$m[1]}:/var/lib/postgresql/data", $postgres);
+        foreach (['app', 'reverb', 'queue'] as $service) {
+            $this->assertMatchesRegularExpression('/depends_on:\n(\s+\S.*\n)*?\s+postgres:\n\s+condition: service_healthy/', $this->serviceBlock($compose, $service), $service);
+        }
+        $this->assertDoesNotMatchRegularExpression('/redis/i', $compose);
+        $this->assertDoesNotMatchRegularExpression('/mysql/i', $compose);
+
+        $dockerfile = file_get_contents($this->repoRoot.'/deployment/docker/postgres/Dockerfile');
+        $this->assertMatchesRegularExpression('/^FROM postgres:16(\.\d+)?(-[a-z0-9]+)?$/m', $dockerfile, '官方映像、16 版');
+    }
+
+    /** 映像裝連 PostgreSQL 的元件,沒有 MySQL 的(決策 15vsz-2j) */
+    public function test_app_image_connects_to_postgres_and_has_nothing_for_mysql(): void
+    {
+        $dockerfile = file_get_contents($this->repoRoot.'/deployment/docker/Dockerfile');
+
+        $this->assertMatchesRegularExpression('/install-php-extensions [^\n]*\bpdo_pgsql\b/', $dockerfile);
+        $this->assertDoesNotMatchRegularExpression('/mysql|mariadb/i', $dockerfile);
+    }
+
+    public function test_hook_stops_before_touching_anything_when_the_postgres_image_is_missing(): void
+    {
+        $app = $this->makePushedAppRepo();
+        $tags = $this->imageTags($app, 'main');
+
+        $result = $this->runHook($app, [
+            'FAKE_PRESENT_IMAGES' => $this->line($tags, 'PGCS_APP_IMAGE').' '.$this->line($tags, 'PGCS_NGINX_IMAGE'),
+        ]);
+
+        $this->assertNotSame(0, $result['exit']);
+        $this->assertStringContainsString($this->line($tags, 'PGCS_POSTGRES_IMAGE'), $result['output']);
+        $this->assertSame("old\n", file_get_contents("{$app}/marker.txt"));
+        $this->assertNull($this->indexOfCall($this->dockerCalls(), 'compose'));
+    }
+
+    /** 資料庫資料夾不在,compose 會在別處起一個空的資料庫、migrate 建出一個空網站(決策 15vsz-2c) */
+    public function test_hook_stops_before_touching_anything_when_the_database_folder_is_missing(): void
+    {
+        $app = $this->makePushedAppRepo();
+        $tags = $this->imageTags($app, 'main');
+
+        $result = $this->runHook($app, [
+            'FAKE_PRESENT_IMAGES' => $this->allImages($tags),
+            'PGCS_PGSQL_DIR' => $this->tmp.'/no-such-pgsql',
+        ]);
+
+        $this->assertNotSame(0, $result['exit']);
+        $this->assertStringContainsString($this->tmp.'/no-such-pgsql', $result['output']);
+        $this->assertSame("old\n", file_get_contents("{$app}/marker.txt"));
+        $this->assertDirectoryDoesNotExist($this->tmp.'/no-such-pgsql');
+        $this->assertNull($this->indexOfCall($this->dockerCalls(), 'compose'));
     }
 
     // ---------------------------------------------------------------- image-tags.sh
@@ -224,6 +296,7 @@ class DeploymentScriptsTest extends TestCase
 
         $this->assertMatchesRegularExpression('/^PGCS_APP_IMAGE=pgcs-backend-app:[0-9a-f]{12}$/m', $first);
         $this->assertMatchesRegularExpression('/^PGCS_NGINX_IMAGE=pgcs-backend-nginx:cfg-[0-9a-f]{12}$/m', $first);
+        $this->assertMatchesRegularExpression('/^PGCS_POSTGRES_IMAGE=pgcs-backend-postgres:cfg-[0-9a-f]{12}$/m', $first);
         $this->assertSame(substr($this->git($app, 'rev-parse HEAD'), 0, 12), explode(':', $this->line($first, 'PGCS_APP_IMAGE'))[1]);
 
         // 只改程式:app 換標記,nginx 不換
@@ -231,6 +304,7 @@ class DeploymentScriptsTest extends TestCase
         $second = $this->imageTags($app);
         $this->assertNotSame($this->line($first, 'PGCS_APP_IMAGE'), $this->line($second, 'PGCS_APP_IMAGE'));
         $this->assertSame($this->line($first, 'PGCS_NGINX_IMAGE'), $this->line($second, 'PGCS_NGINX_IMAGE'));
+        $this->assertSame($this->line($first, 'PGCS_POSTGRES_IMAGE'), $this->line($second, 'PGCS_POSTGRES_IMAGE'));
 
         // 公開檔案與 nginx 設定都組進 nginx 映像
         $this->commitFile($app, 'public/robots.txt', "User-agent: *\n");
@@ -238,6 +312,11 @@ class DeploymentScriptsTest extends TestCase
         $this->assertNotSame($this->line($second, 'PGCS_NGINX_IMAGE'), $this->line($third, 'PGCS_NGINX_IMAGE'));
         $this->commitFile($app, 'deployment/docker/nginx/default.conf', "server { listen 8080; }\n");
         $this->assertNotSame($this->line($third, 'PGCS_NGINX_IMAGE'), $this->line($this->imageTags($app), 'PGCS_NGINX_IMAGE'));
+        $this->assertSame($this->line($first, 'PGCS_POSTGRES_IMAGE'), $this->line($this->imageTags($app), 'PGCS_POSTGRES_IMAGE'));
+
+        // 資料庫映像只跟著它自己的 Dockerfile
+        $this->commitFile($app, 'deployment/docker/postgres/Dockerfile', "FROM postgres:16.9\n");
+        $this->assertNotSame($this->line($first, 'PGCS_POSTGRES_IMAGE'), $this->line($this->imageTags($app), 'PGCS_POSTGRES_IMAGE'));
     }
 
     public function test_image_tags_are_computed_from_the_given_commit_not_the_working_tree(): void
@@ -289,6 +368,53 @@ class DeploymentScriptsTest extends TestCase
         $this->assertNotNull($this->indexOfCall($this->dockerCalls(), "save {$newNginx}"));
     }
 
+    public function test_deploy_builds_and_sends_the_postgres_image_only_when_the_host_does_not_have_it(): void
+    {
+        [$app] = $this->makeLocalRepoWithRemote();
+        $tags = $this->imageTags($app, 'main');
+        $postgres = $this->line($tags, 'PGCS_POSTGRES_IMAGE');
+
+        $result = $this->runDeploy($app, ['FAKE_REMOTE_IMAGES' => $this->line($tags, 'PGCS_NGINX_IMAGE')]);
+        $this->assertSame(0, $result['exit'], $result['output']);
+        $this->assertNotNull($this->indexOfCall($this->dockerCalls(), "build --platform linux/amd64 -f deployment/docker/postgres/Dockerfile -t {$postgres}"));
+        $this->assertNotNull($this->indexOfCall($this->dockerCalls(), "save {$postgres}"));
+
+        unlink($this->tmp.'/docker.log');
+        $this->commitFile($app, 'app/Bar.php', "<?php // again\n");
+        $result = $this->runDeploy($app, ['FAKE_REMOTE_IMAGES' => $this->allImages($tags)]);
+        $this->assertSame(0, $result['exit'], $result['output']);
+        $this->assertNull($this->indexOfCall($this->dockerCalls(), 'postgres/Dockerfile'));
+        $this->assertStringContainsString("{$postgres}:主機上已經有了", $result['output']);
+    }
+
+    /** 搬家要先把映像送上去、還不換版(決策 15vsz-2e):多送一個連得上兩種資料庫的搬家映像,不推程式 */
+    public function test_deploy_for_the_move_sends_the_images_and_the_move_image_without_pushing(): void
+    {
+        [$app, $remote] = $this->makeLocalRepoWithRemote();
+        $before = $this->git($remote, 'rev-parse main');
+        $tags = $this->imageTags($app, 'main');
+        $move = 'pgcs-backend-move:'.explode(':', $this->line($tags, 'PGCS_APP_IMAGE'))[1];
+
+        $result = $this->runCommand(['bash', $this->repoRoot.'/deployment/deploy.sh', '--for-move'], $app, ['FAKE_REMOTE_IMAGES' => '']);
+
+        $this->assertSame(0, $result['exit'], $result['output']);
+        $calls = $this->dockerCalls();
+        foreach ([$this->line($tags, 'PGCS_APP_IMAGE'), $this->line($tags, 'PGCS_NGINX_IMAGE'), $this->line($tags, 'PGCS_POSTGRES_IMAGE'), $move] as $image) {
+            $this->assertNotNull($this->indexOfCall($calls, "save {$image}"), $image);
+        }
+        $this->assertNotNull($this->indexOfCall($calls, "-f deployment/docker/move/Dockerfile -t {$move}"));
+        $this->assertSame($before, $this->git($remote, 'rev-parse main'), '還不換版');
+        $this->assertStringContainsString($move, $result['output']);
+    }
+
+    public function test_the_move_image_reads_mysql_and_writes_postgres(): void
+    {
+        $dockerfile = file_get_contents($this->repoRoot.'/deployment/docker/move/Dockerfile');
+
+        $this->assertMatchesRegularExpression('/install-php-extensions [^\n]*\bpdo_mysql\b/', $dockerfile);
+        $this->assertMatchesRegularExpression('/install-php-extensions [^\n]*\bpdo_pgsql\b/', $dockerfile);
+    }
+
     public function test_deploy_stops_without_pushing_when_ssh_cannot_reach_the_server(): void
     {
         [$app, $remote] = $this->makeLocalRepoWithRemote();
@@ -338,7 +464,7 @@ case "\$1" in
   exec)
     if [ -n "\$FAKE_EXEC_FAILS" ]; then case "\$*" in *"\$FAKE_EXEC_FAILS"*) exit 1 ;; esac; fi
     exit 0 ;;
-  compose) echo "PGCS_APP_IMAGE=\$PGCS_APP_IMAGE PGCS_NGINX_IMAGE=\$PGCS_NGINX_IMAGE" >> '{$composeEnv}'; exit 0 ;;
+  compose) echo "PGCS_APP_IMAGE=\$PGCS_APP_IMAGE PGCS_NGINX_IMAGE=\$PGCS_NGINX_IMAGE PGCS_POSTGRES_IMAGE=\$PGCS_POSTGRES_IMAGE" >> '{$composeEnv}'; exit 0 ;;
   build) cat > /dev/null; exit 0 ;;
   save) echo "\$2"; exit 0 ;;
 esac
@@ -424,6 +550,12 @@ BASH;
         return $out['output'];
     }
 
+    /** 這一版要的三個映像,以空白分隔(給 FAKE_PRESENT_IMAGES / FAKE_REMOTE_IMAGES) */
+    private function allImages(string $tags): string
+    {
+        return implode(' ', array_map(fn ($key) => $this->line($tags, $key), ['PGCS_APP_IMAGE', 'PGCS_NGINX_IMAGE', 'PGCS_POSTGRES_IMAGE']));
+    }
+
     /** 一行 KEY=value 的值。 */
     private function line(string $output, string $key): string
     {
@@ -448,6 +580,7 @@ BASH;
             'GIT_DIR' => '.',
             'PGCS_BACKEND_DIR' => $app,
             'PGCS_UPLOADS_DIR' => $this->tmp.'/uploads',
+            'PGCS_PGSQL_DIR' => $this->tmp.'/pgsql',
             'PGCS_ENV_KEY' => 'base64:fake',
         ]);
     }

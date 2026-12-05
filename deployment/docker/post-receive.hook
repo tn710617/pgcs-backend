@@ -5,7 +5,7 @@
 # 這支 hook 不組映像、不裝套件(決策 1vsz-2a、1vsz-2c、1vsz-2g):兩個映像在本機組好、經 ssh 送上來
 # (deployment/deploy.sh)。這一版要的映像不在主機上,就在動工作目錄與容器之前停手,舊站照跑。
 # 守著它的是 tests/Unit/DeploymentScriptsTest.php。
-# PGCS_BACKEND_DIR / PGCS_UPLOADS_DIR / PGCS_ENV_KEY 只給那個測試換成暫存的值用;主機上不設它們。
+# PGCS_BACKEND_DIR / PGCS_UPLOADS_DIR / PGCS_PGSQL_DIR / PGCS_ENV_KEY 只給那個測試換成暫存的值用;主機上不設它們。
 whoami
 
 set -e
@@ -14,6 +14,8 @@ APP_DIR="${PGCS_BACKEND_DIR:-/var/www/html/PGCS-backend}"
 # 上傳檔資料夾(決策 4vsz-2a、4vsz-2c):放在程式目錄外面,下面的 git checkout -f / git clean -df 碰不到它;
 # docker-compose.yml 把它掛進 app 與 queue。改路徑要兩處一起改(測試比對兩處一致)。
 UPLOADS_DIR="${PGCS_UPLOADS_DIR:-/var/lib/pgcs-backend/uploads}"
+# 資料庫資料夾(決策 15vsz-2c):同樣在程式目錄外面;docker-compose.yml 把它掛進 postgres。改路徑要兩處一起改。
+PGSQL_DIR="${PGCS_PGSQL_DIR:-/var/lib/pgcs-backend/pgsql}"
 ENCRYPTION_KEY="${PGCS_ENV_KEY:-base64:}"  # 裝到主機時把 base64: 換成真的鑰匙(格式:base64:...)
 COMPOSE_FILE="$APP_DIR/deployment/docker/docker-compose.yml"
 APP_CONTAINER_NAME="pgcs-backend"
@@ -31,13 +33,14 @@ cd $APP_DIR
 IMAGES=$(git --git-dir=$GIT_DIR show main:deployment/image-tags.sh | bash -s -- main) || IMAGES=""
 export PGCS_APP_IMAGE=$(echo "$IMAGES" | sed -n 's/^PGCS_APP_IMAGE=//p')
 export PGCS_NGINX_IMAGE=$(echo "$IMAGES" | sed -n 's/^PGCS_NGINX_IMAGE=//p')
-if [ -z "$PGCS_APP_IMAGE" ] || [ -z "$PGCS_NGINX_IMAGE" ]; then
+export PGCS_POSTGRES_IMAGE=$(echo "$IMAGES" | sed -n 's/^PGCS_POSTGRES_IMAGE=//p')
+if [ -z "$PGCS_APP_IMAGE" ] || [ -z "$PGCS_NGINX_IMAGE" ] || [ -z "$PGCS_POSTGRES_IMAGE" ]; then
   echo "Could not work out which images this version needs (deployment/image-tags.sh in main). 工作目錄與容器都沒有動。"
   exit 1
 fi
-echo "This version needs $PGCS_APP_IMAGE and $PGCS_NGINX_IMAGE"
+echo "This version needs $PGCS_APP_IMAGE, $PGCS_NGINX_IMAGE and $PGCS_POSTGRES_IMAGE"
 MISSING=""
-for IMAGE in $PGCS_APP_IMAGE $PGCS_NGINX_IMAGE; do
+for IMAGE in $PGCS_APP_IMAGE $PGCS_NGINX_IMAGE $PGCS_POSTGRES_IMAGE; do
   docker image inspect "$IMAGE" > /dev/null 2>&1 || MISSING="$MISSING $IMAGE"
 done
 if [ -n "$MISSING" ]; then
@@ -48,6 +51,11 @@ fi
 if [ ! -d "$UPLOADS_DIR" ]; then
   # 不讓 docker 替它建:docker 會以 root 建出來,容器裡的 www-data 寫不進去
   echo "Uploads folder $UPLOADS_DIR is missing. 照 deployment/README.md 建好再重推。工作目錄與容器都沒有動。"
+  exit 1
+fi
+if [ ! -d "$PGSQL_DIR" ]; then
+  # 不讓 docker 替它建:資料夾不在,起來的是一個空的資料庫,migrate 接著建出一個沒有任何資料的網站(決策 15vsz-2c)
+  echo "Database folder $PGSQL_DIR is missing. 照 deployment/README.md 建好(或搬好資料)再重推。工作目錄與容器都沒有動。"
   exit 1
 fi
 if [ "$ENCRYPTION_KEY" = "base64:" ]; then
@@ -105,5 +113,6 @@ prune_old_images() {
 }
 prune_old_images pgcs-backend-app '[0-9a-f]{12}' "$PGCS_APP_IMAGE"
 prune_old_images pgcs-backend-nginx 'cfg-[0-9a-f]{12}' "$PGCS_NGINX_IMAGE"
+prune_old_images pgcs-backend-postgres 'cfg-[0-9a-f]{12}' "$PGCS_POSTGRES_IMAGE"
 
 echo "Deployment completed successfully"
