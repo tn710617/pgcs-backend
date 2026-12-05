@@ -181,14 +181,14 @@ App\Models\JoinedRoom::join('<帳號編號>', '<房間編號>');
 3. 寫回舊欄位:每個帳號已加入的房裡最近有新內容的那一間,一間都沒有就是不在任何房;再照它重算人數。
 
 ```sql
-UPDATE users u SET u.current_room_id = (
+UPDATE users u SET current_room_id = (
   SELECT j.message_room_id FROM joined_rooms j
   JOIN message_rooms r ON r.id = j.message_room_id
   WHERE j.user_id = u.id
   ORDER BY COALESCE(r.last_message_at, r.created_at) DESC, j.id
   LIMIT 1
 );
-UPDATE message_rooms r SET r.user_count = (SELECT COUNT(*) FROM users u WHERE u.current_room_id = r.id);
+UPDATE message_rooms r SET user_count = (SELECT COUNT(*) FROM users u WHERE u.current_room_id = r.id);
 ```
 
 4. 核對,兩句都要是 0 列。第一句找「指著沒加入的房」與「有加入的房卻沒指著任何一間」的帳號,第二句找人數不對的房。

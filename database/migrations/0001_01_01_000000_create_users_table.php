@@ -17,7 +17,7 @@ return new class extends Migration
             $table->string('user_name')->unique()->comment('使用者名稱');
             $table->ulid('current_room_id')->nullable()->comment('當前房號');
             $table->dateTime('created_at')->default(DB::raw('CURRENT_TIMESTAMP'))->comment('建立時間');
-            $table->dateTime('updated_at')->default(DB::raw('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'))->comment('更新時間');
+            $table->dateTime('updated_at')->useCurrent()->useCurrentOnUpdate()->comment('更新時間');
         });
     }
 
