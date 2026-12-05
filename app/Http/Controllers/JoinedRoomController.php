@@ -12,6 +12,7 @@ use App\Models\MessageRoom;
 use App\Models\RoomView;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -43,7 +44,7 @@ class JoinedRoomController extends Controller
         $user = Auth::user();
         $name = $request->input('room_name');
 
-        $room = MessageRoom::query()->where('room_name', $name)->first();
+        $room = MessageRoom::query()->named($name)->first();
         $justCreated = false;
 
         if ($room !== null && JoinedRoom::query()->of($user->id, $room->id)->exists()) {
@@ -55,10 +56,16 @@ class JoinedRoomController extends Controller
                 return response()->json(['reason' => 'room_not_found'], 404);
             }
 
-            $room = MessageRoom::query()->firstOrCreate(['room_name' => $name], [
-                'password' => $request->filled('password') ? Hash::make($request->input('password')) : null,
-            ]);
-            $justCreated = $room->wasRecentlyCreated;
+            try {
+                $room = DB::transaction(fn () => MessageRoom::query()->create([
+                    'room_name' => $name,
+                    'password' => $request->filled('password') ? Hash::make($request->input('password')) : null,
+                ]));
+                $justCreated = true;
+            } catch (UniqueConstraintViolationException) {
+                // 同時有人開了同名或只差大小寫的房,資料庫擋下這一間:進那一間(決策 15vsz-2d)
+                $room = MessageRoom::query()->named($name)->firstOrFail();
+            }
         }
 
         if ($room->hasPassword() && ! $justCreated) {

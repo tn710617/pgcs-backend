@@ -4,8 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\MessageRoom;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -65,6 +68,37 @@ class EnterRoomTest extends TestCase
         $this->enter(['room_name' => '密室', 'password' => 'secr1234'])->assertOk();
 
         $this->assertSame(['大廳', '密室'], $this->joinedNames());
+    }
+
+    /** 房名不分大小寫(決策 15vsz-2d) */
+    public function test_a_room_opened_as_abc_is_entered_by_typing_it_in_another_case(): void
+    {
+        $room = $this->enter(['room_name' => 'Abc', 'create' => true])->assertOk()->json('data.id');
+
+        $other = User::factory()->create();
+        $this->actingAs($other)->enter(['room_name' => 'abc'])
+            ->assertOk()->assertJsonPath('data.id', $room)->assertJsonPath('data.room_name', 'Abc');
+    }
+
+    public function test_asking_to_open_a_room_that_exists_in_another_case_opens_no_second_room(): void
+    {
+        $room = MessageRoom::factory()->create(['room_name' => 'abc']);
+
+        $this->enter(['room_name' => 'ABC', 'create' => true])
+            ->assertOk()->assertJsonPath('data.id', $room->id)->assertJsonPath('meta.already_joined', false);
+
+        $this->assertSame(1, MessageRoom::count());
+    }
+
+    /** 只差大小寫的兩間房由資料庫擋,不只靠程式比對(決策 15vsz-2d) */
+    public function test_the_database_refuses_a_second_room_whose_name_differs_only_in_case(): void
+    {
+        MessageRoom::factory()->create(['room_name' => 'abc']);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        DB::transaction(fn () => DB::table('message_rooms')->insert([
+            'id' => (string) Str::ulid(), 'room_name' => 'ABC', 'created_at' => now(), 'updated_at' => now(),
+        ]));
     }
 
     public function test_a_password_room_is_not_joined_with_a_wrong_password_or_none(): void
