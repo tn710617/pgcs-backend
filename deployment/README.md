@@ -357,10 +357,12 @@ WHERE r.user_count <> (SELECT COUNT(*) FROM joined_rooms j JOIN users u ON u.id 
     sudo systemctl disable mysql
     ```
 
-    要切回舊版時再啟動(7-4)。約一週沒事才整個移除,那是另一張票。
+    要切回舊版時再啟動(7-4)。約一週沒事才整個移除,照第 8 節。
 12. 搬家映像用完了,刪掉:`docker image rm pgcs-backend-move:<12 碼>`。
 
 ### 7-4. 出錯時切回舊版
+
+**第 8 節移除 MySQL 之後,這一節整段不再適用。**
 
 MySQL 與第 2 步的備份都還在。**開站之後的新資料只在 PostgreSQL**:切回 MySQL 就看不到搬家之後的內容,越晚切回越不划算。
 
@@ -378,3 +380,126 @@ MySQL 與第 2 步的備份都還在。**開站之後的新資料只在 PostgreS
   3. 主機把 hook 換回舊的那一份:`cp ~/post-receive.before-postgres .git/hooks/post-receive`(新的 hook 認不得舊版,會停在第一步)。
   4. 本機在 `main` 上 revert 這一版的程式與 7-1 第 2 步那個設定檔的 commit,`deployment/deploy.sh`。看到 `Deployment completed successfully` 就是舊版開站了。
   5. 主機上 `docker stop pgcs-postgres`(舊版的 compose 沒有它,它會留著空跑)。資料夾先不要刪:要再搬一次時照 7-4 第一點清掉重來。
+
+## 8. 移除主機上的 MySQL(一次性,需求方在場;決策 15vsz-2i)
+
+第 7 節開站當天 MySQL 已經停掉、設成開機不啟動。約一週沒出事、需求方決定時點之後,照這一節把它整個移除、連資料一起刪。
+**做完就沒有切回 MySQL 這條退路**:7-4 整段不再適用;搬家前那份備份檔在需求方電腦上,這一節不動它。
+
+主機上的指令都在 `ssh linode-blog` 之後跑,要管理員權限的加 `sudo`。每一步印出來的東西與做的時間記下來,交給工程師貼進票。
+照順序做;任何一步印的跟這裡寫的不一樣,就停在那一步、把它印的東西給工程師看。
+
+### 8-1. 看 MySQL 裡還有哪些資料庫(只剩 PGCS 的才往下)
+
+1. 暫時啟動 MySQL(不改開機設定),列出資料庫與資料目錄:
+
+   ```
+   sudo systemctl start mysql
+   sudo mysql -e 'SHOW DATABASES'
+   sudo mysql -Nse 'SELECT @@datadir'
+   ```
+
+2. 對照:`information_schema`、`mysql`、`performance_schema`、`sys` 是 MySQL 自己的;其餘只能有一個,就是 PGCS 的
+   (7-3 第 2 步備份的那一個;忘了名字就在本機看備份檔:`gunzip -c <備份檔> | grep -m1 'CREATE DATABASE'`)。
+   記下 `@@datadir` 印的路徑,8-4 要刪它。
+3. 再停掉:
+
+   ```
+   sudo systemctl stop mysql
+   ```
+
+   **列出來有別的資料庫,就停在這裡**,不要往下做,把列表給工程師看:那是別的東西的資料,要先問清楚是誰的。
+
+### 8-2. 確認正式站沒有設定還指向 MySQL
+
+1. 主機的正式設定檔:
+
+   ```
+   grep -n -E '^DB_(CONNECTION|HOST|PORT)=' /var/www/html/PGCS-backend/.env
+   grep -n -i -E 'mysql|3306' /var/www/html/PGCS-backend/.env
+   ```
+
+   第一行要印出 `DB_CONNECTION=pgsql`、`DB_HOST=postgres`、`DB_PORT=5432`;第二行要什麼都不印。
+2. 正在跑的後端實際用的連線:
+
+   ```
+   docker exec pgcs-backend php artisan about --only=drivers
+   ```
+
+   `Database` 那一列要是 `pgsql`。登入狀態、背景工作、暫存都存在同一個資料庫,跟著它走。
+3. 主機上排程裡有沒有東西還在叫 MySQL(部落格用自己的 PostgreSQL 容器、通知機器人只用 JSON 檔,照理沒有):
+
+   ```
+   sudo grep -rl -i mysql /etc/cron* /var/spool/cron 2>/dev/null
+   ```
+
+   要什麼都不印。有印出檔名就停下來,給工程師看那個檔。
+4. 打開網站確認照常可用(登入、進房、看得到訊息)。這一週 MySQL 停著網站都正常,就是沒有東西在用它的另一個證據。
+
+### 8-3. 移除套件與服務
+
+1. 看裝了哪些 MySQL 的套件:
+
+   ```
+   dpkg -l | grep -i mysql
+   ```
+
+2. 移除(`purge` 連設定一起刪):
+
+   ```
+   sudo apt-get purge 'mysql-server*' 'mysql-client*'
+   sudo apt-get autoremove --purge
+   ```
+
+   兩道指令都會先列出要移除的套件再問要不要繼續:**清單裡只有名字帶 `mysql` 的套件與它們帶進來的函式庫才答 `Y`**;
+   看到認不得的(例如部落格或其他服務用的套件)就答 `n`、停下來給工程師看。
+   中途問要不要刪掉所有 MySQL 資料庫,答 `Yes`(答 `No` 也沒關係,8-4 會手動刪)。
+3. 確認服務沒了:
+
+   ```
+   sudo systemctl daemon-reload
+   systemctl list-unit-files | grep -i mysql
+   dpkg -l | grep -i mysql
+   ```
+
+   兩道 `grep` 都要什麼都不印。`dpkg -l` 還印出開頭是 `rc` 的列,是設定檔沒刪乾淨:`sudo apt-get purge <那個套件名>`。
+
+### 8-4. 刪掉資料目錄
+
+1. 看還剩哪些(8-1 記下的 `@@datadir` 不是 `/var/lib/mysql/` 的話,把它也加進這一行),順便記下佔多少空間:
+
+   ```
+   sudo du -sh /var/lib/mysql /var/lib/mysql-files /var/lib/mysql-keyring /var/log/mysql /etc/mysql 2>/dev/null
+   df -h /
+   ```
+
+2. 刪掉上一步列出來的那幾個(只寫列出來的,沒列出來的就是已經沒了):
+
+   ```
+   sudo rm -rf /var/lib/mysql /var/lib/mysql-files /var/lib/mysql-keyring /var/log/mysql /etc/mysql
+   ```
+
+3. 搬家在主機上留下的兩個檔,列給需求方看、點頭才刪(備份檔要先確認需求方電腦上那一份打得開,`gunzip -c <檔> | head`):
+
+   ```
+   ls -l ~/pgcs-mysql-*.sql.gz ~/post-receive.before-postgres
+   rm ~/pgcs-mysql-*.sql.gz ~/post-receive.before-postgres
+   ```
+
+   `post-receive.before-postgres` 是 7-4 切回舊版用的舊 hook,MySQL 移除之後用不到了。
+
+### 8-5. 驗證
+
+```
+systemctl status mysql
+pgrep -a mysqld
+sudo ss -ltnp | grep -E ':(3306|33060)\b'
+command -v mysqld mysql
+df -h /
+free -m
+```
+
+- `systemctl status mysql` 要印 `Unit mysql.service could not be found.`;其餘三道(`pgrep`、`ss`、`command -v`)都要什麼都不印:
+  主機上沒有 MySQL 的服務、程序,也沒有東西在聽它的埠(3306 是一般連線,33060 是它另一種連線方式)。
+- `df -h /` 與 `free -m` 記下來,跟 8-4 第 1 步比,就是還給主機的空間與記憶體。
+- 網站再確認一次照常可用:`docker ps` 看 `pgcs-` 開頭的容器都是 `Up`,打開網站登入、進房、看得到訊息。
