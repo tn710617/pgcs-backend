@@ -17,7 +17,7 @@ return new class extends Migration
             $table->ulid('message_room_id')->comment('房號');
             $table->string('message_content')->comment('訊息內容');
             $table->dateTime('created_at')->default(DB::raw('CURRENT_TIMESTAMP'))->comment('建立時間');
-            $table->dateTime('updated_at')->default(DB::raw('CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'))->comment('更新時間');
+            $table->dateTime('updated_at')->useCurrent()->useCurrentOnUpdate()->comment('更新時間');
         });
     }
 

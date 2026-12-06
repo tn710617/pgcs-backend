@@ -94,6 +94,21 @@ return [
             'sslmode' => 'prefer',
         ],
 
+        // 搬家工具 db:move-from-mysql 的目標(決策 15vsz-2e);平常不用
+        'move_to' => [
+            'driver' => 'pgsql',
+            'host' => env('MOVE_TO_HOST'),
+            'port' => env('MOVE_TO_PORT', '5432'),
+            'database' => env('MOVE_TO_DATABASE'),
+            'username' => env('MOVE_TO_USERNAME'),
+            'password' => env('MOVE_TO_PASSWORD'),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => 'prefer',
+        ],
+
         'sqlsrv' => [
             'driver' => 'sqlsrv',
             'url' => env('DB_URL'),

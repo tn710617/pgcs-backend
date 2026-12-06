@@ -46,6 +46,12 @@ class MessageRoom extends Model
         return $this->belongsToMany(User::class, 'joined_rooms');
     }
 
+    /** 房名不分大小寫(決策 15vsz-2d);與 message_rooms 那個以 lower(room_name) 建的唯一索引是同一個比法 */
+    public function scopeNamed(Builder $query, string $name): void
+    {
+        $query->whereRaw('lower(room_name) = lower(?)', [$name]);
+    }
+
     public function hasPassword(): bool
     {
         return $this->password !== null;

@@ -160,7 +160,7 @@ class RoomScopedAccessTest extends TestCase
     {
         // 算全站用量的那一刻:第一次檢查已經過了,檔案與內容都還沒寫
         DB::listen(function ($query) {
-            if (str_contains($query->sql, 'sum(`file_size`)')) {
+            if (preg_match('/sum\(\W?file_size\W?\)/', $query->sql)) {
                 DB::table('joined_rooms')->where('user_id', $this->user->id)->where('message_room_id', $this->a->id)->delete();
             }
         });

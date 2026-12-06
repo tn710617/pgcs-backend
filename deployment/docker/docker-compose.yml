@@ -1,20 +1,20 @@
 # Pokemon Go Coordinate Sharing 後端 - Docker Compose 配置(正式環境)
 #
 # 這份 compose 不組映像,也不從任何映像存放處拉(決策 1vsz-2a、1vsz-2c,票 02vsz):
-#   - 兩個映像在需求方的電腦上組好、經 ssh 送上主機(deployment/deploy.sh);
-#   - 要用哪一版由環境變數 PGCS_APP_IMAGE / PGCS_NGINX_IMAGE 指定,值是 deployment/image-tags.sh 算出來的;
+#   - 映像都在需求方的電腦上組好、經 ssh 送上主機(deployment/deploy.sh);
+#   - 要用哪一版由環境變數 PGCS_APP_IMAGE / PGCS_NGINX_IMAGE / PGCS_POSTGRES_IMAGE 指定,值是 deployment/image-tags.sh 算出來的;
 #     主機上的 post-receive hook 每次部署自己算、自己 export。手動跑 compose 時先在主機程式目錄
 #     `export $(bash deployment/image-tags.sh main)`(見 deployment/README.md)。
 #   - 每個服務都設了不拉:映像不在主機上時 `up` 直接失敗,不組也不拉。
 #
-# 程式碼與套件都在映像裡;主機只掛三樣進來(決策 4vsz-2a):
+# 程式碼與套件都在映像裡;主機掛給 app、reverb、queue 的只有三樣(決策 4vsz-2a):
 #   - 執行紀錄:主機程式目錄的 storage/logs(git clean -df 不刪被忽略的檔,紀錄留得住)
 #   - 正式設定檔:主機程式目錄的 .env(hook 在新容器裡解密寫進來)
 #   - 上傳檔資料夾:/var/lib/pgcs-backend/uploads,在程式目錄外面,部署的清理碰不到它(決策 4vsz-2c);
 #     掛到 app(收上傳、送檔案)與 queue(背景工作)。到期清除若排在別的容器跑,那個容器也要掛。路徑與 post-receive.hook 的
 #     UPLOADS_DIR 是同一個,改要兩處一起改(tests/Unit/DeploymentScriptsTest.php 比對兩處)。
 #
-# MySQL 和 Redis 在 host 上運行，而不是容器化
+# 資料庫是這一組自己的 postgres 服務(決策 15vsz-2b),資料放在主機的 /var/lib/pgcs-backend/pgsql(15vsz-2c)。
 
 name: pgcs-backend
 
@@ -34,6 +34,9 @@ services:
             - /var/lib/pgcs-backend/uploads:/var/www/html/storage/app/uploads
         networks:
             - pgcs_net
+        depends_on:
+            postgres:
+                condition: service_healthy
 
     # Reverb WebSocket 服務
     # - 運行相同的 app image,但執行 Reverb server 而非 PHP-FPM
@@ -52,7 +55,10 @@ services:
         networks:
             - pgcs_net
         depends_on:
-            - app
+            app:
+                condition: service_started
+            postgres:
+                condition: service_healthy
 
     # Queue Worker 服務
     # - 運行相同的 app image,但執行 Supervisor 管理多個 queue worker 進程
@@ -71,7 +77,10 @@ services:
         networks:
             - pgcs_net
         depends_on:
-            - app
+            app:
+                condition: service_started
+            postgres:
+                condition: service_healthy
 
     # Nginx 服務
     # - 以 nginx 用戶運行 Nginx (非 root，增強安全性)
@@ -90,8 +99,29 @@ services:
         depends_on:
             - app
 
+    # PostgreSQL(決策 15vsz-2b、2c)
+    # - 只在 pgcs_net 上、不對主機開埠;app、reverb、queue 用服務名稱 postgres 連它(正式設定檔 DB_HOST=postgres)
+    # - 資料在主機程式目錄外的資料夾,部署的清理碰不到;路徑與 post-receive.hook 的 PGSQL_DIR 是同一個
+    # - 帳號、密碼、資料庫名取自正式設定檔的 DB_USERNAME / DB_PASSWORD / DB_DATABASE,只在資料夾是空的、第一次起來時用來建
+    postgres:
+        image: ${PGCS_POSTGRES_IMAGE:?先 export PGCS_POSTGRES_IMAGE,見 deployment/image-tags.sh}
+        pull_policy: never
+        container_name: pgcs-postgres
+        restart: always
+        env_file: ../../.env
+        entrypoint: ["sh", "-c", "export POSTGRES_USER=\"$$DB_USERNAME\" POSTGRES_PASSWORD=\"$$DB_PASSWORD\" POSTGRES_DB=\"$$DB_DATABASE\"; exec docker-entrypoint.sh postgres"]
+        volumes:
+            - /var/lib/pgcs-backend/pgsql:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$DB_USERNAME\" -d \"$$DB_DATABASE\""]
+            interval: 5s
+            timeout: 5s
+            retries: 30
+        networks:
+            - pgcs_net
+
 # 自定義網路
-# 讓 nginx、app、reverb 和 queue 容器可以透過服務名稱互相通訊
+# 讓 nginx、app、reverb、queue 和 postgres 容器可以透過服務名稱互相通訊
 networks:
     pgcs_net:
         driver: bridge
