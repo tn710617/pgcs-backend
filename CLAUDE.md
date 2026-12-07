@@ -69,3 +69,11 @@
   沒設就不送,前端當作不支援。正式站的值放在加密的正式設定檔。
 - 測試把出口換成 `tests/Support/FakePushGateway.php`;真的那一支(`app/Push/WebPushGateway.php`)在
   `tests/Unit/WebPushGatewayTest.php` 只把網路那一層換成假的。
+
+## Laravel 官方技能(laravel/boost;派工流程 dispatch-flow 決策 94vsz-2 第 10、11 點)
+
+- 開發用相依 `laravel/boost` 把官方技能裝在 `.claude/skills/`(進版控);寫與審 Laravel 程式時用 `laravel-best-practices`。
+  裝了哪幾份記在 `boost.json`;刻意不裝 Laravel Cloud 那份(`"cloud": false`),正式站不在 Laravel Cloud 上。
+- **技能的建議與資料量標準衝突時以標準為準**。資料量標準是派工流程 dispatch-flow 決策 94vsz 定的那一份(列表一定分頁、統計不准開頁現算)。
+- 升級 `laravel/boost` 之後,用上面測試那一顆映像跑 `APP_ENV=local php artisan boost:update -n` 重寫技能檔
+  (boost 的指令只在 `local` 環境或 `APP_DEBUG=true` 時註冊,見它的 `BoostServiceProvider::shouldRun()`),再把 `.claude/skills/` 的變動一起 commit。
