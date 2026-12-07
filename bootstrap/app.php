@@ -21,7 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )->withMiddleware(function (Middleware $middleware) {
         $middleware->append(LogReqRes::class);
 
-        // 登入狀態放在 session cookie:api 群組也起 session,改狀態的請求要帶 X-XSRF-TOKEN
+        // 登入狀態放在 session cookie:api 群組也起 session 與 CSRF 檢查(前端帶 X-XSRF-TOKEN;放行條件照框架的 PreventRequestForgery)
         $middleware->api(prepend: [
             EncryptCookies::class,
             AddQueuedCookiesToResponse::class,

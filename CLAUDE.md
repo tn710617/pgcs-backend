@@ -1,4 +1,4 @@
-# 後端(Laravel 11)
+# 後端(Laravel 13)
 
 ## 怎麼跑測試
 
@@ -22,7 +22,7 @@
 ## 登入怎麼運作
 
 - 登入狀態放在 session cookie(`bootstrap/app.php` 給 `api` 群組加了 session 與 CSRF 中介層),
-  前端改狀態的請求要帶 `X-XSRF-TOKEN`。正式站的瀏覽器不直接打這裡:前端網站把 `/api/*` 與 `/broadcasting/auth`
+  前端改狀態的請求帶 `X-XSRF-TOKEN`(放行條件照框架的 `PreventRequestForgery`,`ValidateCsrfToken` 是它的舊名)。正式站的瀏覽器不直接打這裡:前端網站把 `/api/*` 與 `/broadcasting/auth`
   代轉過來(前端 `next.config.ts`),cookie 因此屬於網站的網域,`SESSION_DOMAIN` 留 null、`WEBAUTHN_RP_ID` 填網站網域。
 - 擁有者:`POST api/auth/owner/login`,比對環境設定的 `OWNER_EMAIL` 與 `OWNER_PASSWORD_HASH`;
   雜湊用 `php artisan owner:hash-password` 產生。
@@ -69,3 +69,11 @@
   沒設就不送,前端當作不支援。正式站的值放在加密的正式設定檔。
 - 測試把出口換成 `tests/Support/FakePushGateway.php`;真的那一支(`app/Push/WebPushGateway.php`)在
   `tests/Unit/WebPushGatewayTest.php` 只把網路那一層換成假的。
+
+## Laravel 官方技能(laravel/boost;派工流程 dispatch-flow 決策 94vsz-2 第 10、11 點)
+
+- 開發用相依 `laravel/boost` 把官方技能裝在 `.claude/skills/`(進版控);寫與審 Laravel 程式時用 `laravel-best-practices`。
+  裝了哪幾份記在 `boost.json`;刻意不裝 Laravel Cloud 那份(`"cloud": false`),正式站照 `deployment/README.md` 部署在自己的主機,用不到它。
+- **技能的建議與資料量標準衝突時以標準為準**。資料量標準是派工流程 dispatch-flow 決策 94vsz 定的那一份(列表一定分頁、統計不准開頁現算)。
+- 升級 `laravel/boost` 之後,用上面測試那一顆映像跑 `APP_ENV=local php artisan boost:update -n` 重寫技能檔
+  (boost 的指令只在 `local` 環境或 `APP_DEBUG=true` 時註冊,見它的 `BoostServiceProvider::shouldRun()`),再把 `.claude/skills/` 的變動一起 commit。
