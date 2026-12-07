@@ -1,0 +1,3 @@
+#!/bin/sh
+# skeleton-fingerprint: ee33814fa0ac6fa5ccb742714002b89d990f597f1cc92e2c3cca8fb1fd8b622a
+exec "$(dirname "$0")/adapter" "$(basename "$0")" "$@"

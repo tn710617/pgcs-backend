@@ -1,0 +1,75 @@
+#!/bin/sh
+# skeleton-fingerprint: 077835967e3b8562f3f41450c2584477a392f534a3d263bf61ae5289dcb9d994
+# 不要加回「從 repo 的根往上走找祖先」那一條,也不要改成查擁有者或限制層數再加回來(dispatch-flow 決策 27-2 第 2 點、27-4)。
+# ①③ 不查擁有者(dispatch-flow 決策 27-2 第 4 點)。
+set -e
+want="${1:-}"
+
+found() {
+  if [ -z "$want" ]; then
+    printf '%s\n' "$1"
+    exit 0
+  fi
+  if [ -f "$1/$want" ]; then
+    printf '%s\n' "$1/$want"
+    exit 0
+  fi
+  echo "🔴 找不到檢查腳本 $want —— 這道閘沒有跑,commit 擋下。" >&2
+  echo "   為什麼:這台機器上的檢查比這個專案的掛勾舊(也可能只裝到一半),裡面還沒有這一支。" >&2
+  echo "   怎麼修:再跑一次票務 repo 的 CLAUDE.md 裡那一行安裝指令(安裝與更新同一行),再存一次;還是不行,請找這個專案的負責人。" >&2
+  echo "           開發者(裝了派工流程那一套 plugin):把它更新到帶著 $want 的版本,或用 DISPATCH_FLOW_SCRIPTS=<帶著它的目錄> 指過去。" >&2
+  echo "           檢查現在住在:$1" >&2
+  exit 1
+}
+
+if [ -n "${DISPATCH_FLOW_SCRIPTS:-}" ]; then
+  if [ -d "$DISPATCH_FLOW_SCRIPTS" ]; then
+    found "$DISPATCH_FLOW_SCRIPTS"
+  fi
+  echo "🔴 DISPATCH_FLOW_SCRIPTS 指向一個不存在的目錄:$DISPATCH_FLOW_SCRIPTS" >&2
+  echo "   為什麼:那個變數是用來覆寫「派工流程那一套的程式住哪」的,設了就不再看位址表。" >&2
+  echo "   怎麼修:把它改成那一套的 scripts/tracker 目錄,或整個 unset 讓它去查位址表。" >&2
+  exit 1
+fi
+
+map=${DISPATCH_PLUGIN_ROOT_MAP:-$HOME/.config/dispatch-flow/plugin-root.tsv}
+plug=dispatch-flow
+
+if [ -r "$map" ]; then
+  mdir=$(awk -F'\t' -v n="$plug" '$1 == n { print $2; exit }' "$map" 2>/dev/null) || mdir=''
+  if [ -n "$mdir" ]; then
+    if [ -d "$mdir/scripts/tracker" ]; then
+      found "$mdir/scripts/tracker"
+    fi
+    echo "🔴 這台機器的檢查找不到了:$mdir —— 格式檢查沒有跑,commit 擋下。" >&2
+    if [ -d "$mdir" ]; then
+      echo "   為什麼:那個目錄還在,但裡面的檢查不完整 —— 多半是被搬過或只裝到一半。" >&2
+    else
+      echo "   為什麼:那個目錄已經不在了 —— 多半是被搬走或刪掉。" >&2
+    fi
+    echo "   怎麼修:再跑一次票務 repo 的 CLAUDE.md 裡那一行安裝指令,再存一次;還是不行,請找這個專案的負責人。" >&2
+    echo "           開發者:在這個專案裡開一次 session,讓位址表($map)自己寫回去;或用 DISPATCH_FLOW_SCRIPTS=<那一套的 scripts/tracker 目錄> 指過去。" >&2
+    exit 1
+  fi
+  echo "🔴 這台機器的檢查沒有登記:$map 裡沒有「${plug}」這一列 —— 格式檢查沒有跑,commit 擋下。" >&2
+  echo "   為什麼:多半是檢查還沒有在這台機器上裝好過。" >&2
+  echo "   怎麼修:再跑一次票務 repo 的 CLAUDE.md 裡那一行安裝指令,再存一次;還是不行,請找這個專案的負責人。" >&2
+  echo "           開發者:在這個專案裡開一次 session,那一列會自己寫回去。" >&2
+  exit 1
+fi
+
+if [ -e "$map" ]; then
+  echo "🔴 這台機器的檢查登記表讀不到:$map —— 格式檢查沒有跑,commit 擋下。" >&2
+  echo '   為什麼:那個檔在,但你的帳號沒有讀它的權限(或它不是一般檔案)。' >&2
+  echo '   怎麼修:請找這個專案的負責人,或懂電腦設定的人,幫你看那個檔的權限(ls -l)。修好之後再存一次。' >&2
+  exit 1
+fi
+
+# 沒有位址表回 2(這台機器從沒裝過),其餘找不到回 1(dispatch-flow 決策 30-3 第 4 點)。
+echo '🔴 這台機器沒有裝這個專案的格式檢查 —— 這一筆沒有存。' >&2
+echo "   為什麼:這個 repo 的存檔檢查只呼叫外面那一套、不留副本,而這台機器上找不到它(沒有 $map)。" >&2
+echo '   怎麼修:在終端機跑這一行裝上檢查與規矩文件(之後要更新也是同一行),再存一次:' >&2
+echo '     t=$(mktemp -d) && git clone -q --depth 1 https://github.com/tn710617/dispatch-flow-checks.git "$t" && sh "$t/install.sh"' >&2
+echo '           如果它要你輸入帳號密碼,或說找不到這個 repo:你還沒被加進名單,請找這個專案的負責人。' >&2
+echo '           有裝派工流程那一套 plugin 的機器:在這個專案裡開一次 session,位址表就會長出來。' >&2
+exit 2
