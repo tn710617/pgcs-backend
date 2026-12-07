@@ -121,6 +121,8 @@ class ContentSharingTest extends TestCase
 
     public function test_a_file_message_and_its_stored_file_are_gone_after_two_days_of_pruning(): void
     {
+        // 上傳時間存到整秒;時鐘若在上傳與撥時鐘之間走過一個整秒,「剛好滿兩天」那一步就會提早刪掉
+        $this->freezeSecond();
         $this->upload(UploadedFile::fake()->image('photo.png'))->assertCreated();
         $path = Message::sole()->file_path;
         Storage::disk('uploads')->assertExists($path);
