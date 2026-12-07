@@ -1,0 +1,19 @@
+#!/bin/sh
+# skeleton-fingerprint: ad6a3c26cc81b2d35aa95df18ddfc87971d82efb1b809f98580ab738750681da
+# 找不到這一套時照這張小表:這台機器從沒裝過(2)照存、只跑專案自己那一格,其餘印理由擋下(dispatch-flow 決策 92vsz-2 第 2 點)。
+hook=$1
+shift
+here=$(dirname "$0")
+rc=0
+entry=$("$here/flow-scripts" hooks/entry 2>/dev/null) || rc=$?
+[ "$rc" -ne 0 ] || exec "$entry" 1 impl "$hook" "$@"
+if [ "$rc" -ne 2 ]; then
+  "$here/flow-scripts" hooks/entry >/dev/null || :
+  exit 1
+fi
+case "$hook" in
+  pre-commit|pre-merge-commit)
+    echo 'ℹ️ 這台機器沒有裝外部的檢查:這一筆照存,只跑了這個 repo 自己的檢查;存檔訊息的格式會在合併時才查。怎麼裝見票務 repo 的 CLAUDE.md 那一行安裝指令,裝好之後照安裝程式最後一行印的使用說明。' >&2 ;;
+esac
+[ -e "$here/project/$hook" ] || exit 0
+exec "$here/project/$hook" "$@"
