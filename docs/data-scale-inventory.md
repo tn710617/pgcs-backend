@@ -43,7 +43,7 @@
 | `GET /api/joined-rooms` | 每間房的 `user_count`(已加入人數) | `joined_rooms` | 每一間各算一次 `count`,篩選 `joined_rooms.message_room_id` —— **沒有以它開頭的索引** |
 | `GET /api/joined-rooms` | 每間房的 `unread_count`(未讀數) | `joined_rooms`、`messages` | 一次查完:`joined_rooms` 左接 `messages`(同房、別人傳的、排在已讀位置之後)再分組計數;`messages` 那一側用得上 `(message_room_id, created_at)` |
 | `POST /api/joined-rooms`、`POST /api/room-views` | 回傳裡的 `unread_count` | 同上 | 同上;`room-views` 是畫面停在房間時定期打的,每打一次算一次 |
-| `GET /api/users/self` | `current_room.user_count` | `joined_rooms` | 同第一列;舊版留下的欄位,前端今天沒讀它 |
+| 回 `UserResource` 的都會算:`GET /api/users/self`、`POST /api/auth/owner/login`、`POST /api/auth/passkey/login`、`POST /api/account-links/{token}/complete` | `current_room.user_count` | `joined_rooms` | 同第一列;舊版留下的欄位,2026-12-08 量到前端沒讀它 |
 | `POST /api/rooms/{room}/messages`(上傳檔案時) | 全站已用的上傳空間(`sum(file_size)`,不顯示在畫面上,拿來判「全站已滿」) | `messages` | 每次上傳對整張 `messages` 加總 `file_path` 不是空的那幾筆;`file_path` 沒有索引 |
 
 ## 接口以外、每次都會跑的查詢(索引那一條也看這些)
