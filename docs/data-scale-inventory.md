@@ -34,7 +34,7 @@
 | `GET /api/passkeys` | `passkeys` | **沒有**:回傳自己全部的 passkey | 篩選 `user_id`;排序 `created_at` | **沒有**:`passkeys.user_id` 只有外鍵,`created_at` 也沒有 |
 | `GET /api/admin/invitees`(擁有者) | `users` | **沒有**:回傳全部受邀者 | 篩選 `role = invitee`;排序 `created_at` | `role` 有(`users.role` 索引);`created_at` 沒有 |
 | `GET /api/admin/links`(擁有者) | `account_links`、`users` | **沒有**:回傳全部還能用的邀請與重新綁定連結 | 篩選 `type`、`used_at`/`revoked_at` 是空、`expires_at` 晚於現在;排序 `created_at` 新到舊 | **都沒有**;而且這張表沒有到期清除,用掉與過期的會一直累積,這個查詢掃的是全部 |
-| `POST /api/passkeys/options`、`POST /api/device-links/options`、`POST /api/joined-rooms/passkey-options` | `passkeys` | 不分頁:把自己全部 passkey 的 `credential_id` 放進 WebAuthn 選項 | 篩選 `user_id` | **沒有**(同 `GET /api/passkeys`) |
+| `POST /api/passkeys/options`、`POST /api/device-links/options`、`POST /api/joined-rooms/passkey-options`;以及不必登入的 `POST /api/account-links/{token}/options`(只有加裝置的連結才撈,撈的是連結那個帳號的) | `passkeys` | 不分頁:把那個帳號全部 passkey 的 `credential_id` 放進 WebAuthn 選項 | 篩選 `user_id` | **沒有**(同 `GET /api/passkeys`) |
 
 ## 統計(每一項都是打接口的當下對原始資料現算)
 
